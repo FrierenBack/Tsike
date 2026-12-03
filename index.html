@@ -1,0 +1,766 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; media-src 'self'">
+<title>Tsike!</title>
+<style>
+  /* "Tsike!" theme: pale lavender, glossy light-blue pills, a big mascot on the right. */
+  :root {
+    --ink:#1f2a4d; --mut:#6a7496; --line:#cdd5ee; --line2:#e1e6f6; --panel:rgba(255,255,255,.80);
+    --acc:#3b86e8; --good:#2f9e6c; --bad:#d84a63; --gold:#f2b01e; --pink:#e5527a;
+  }
+  * { box-sizing: border-box; }
+  html, body { height:100%; }
+  body {
+    margin:0; color:var(--ink); font:14px/1.4 "Segoe UI", system-ui, sans-serif; overflow:hidden;
+    background:
+      radial-gradient(900px 520px at 88% 6%, #ffffffb0, #fff0 62%),
+      radial-gradient(760px 560px at 6% 96%, #c9defc99, #0000 70%),
+      linear-gradient(160deg, #e8e1fb 0%, #f5f2ff 46%, #e1ecfc 100%);
+  }
+  #app { display:flex; height:100vh; }
+  #main-col { flex:1; min-width:0; display:flex; flex-direction:column; }
+
+  /* title row */
+  .titlebar { display:flex; align-items:center; gap:14px; padding:12px 20px 4px; }
+  .avatar { width:56px; height:56px; border-radius:50%; border:2px solid #fff; box-shadow:0 2px 8px #3b4f9a44; background:linear-gradient(#e8f2ff,#c9d9fb); object-fit:cover; }
+  .titlebar h1 { margin:0; font-size:30px; font-weight:300; letter-spacing:.5px; color:#1d2c58; }
+  .titlebar h1 b { font-weight:700; color:var(--acc); }
+  .titlebar .sub { color:var(--mut); font-size:12px; margin-top:-2px; }
+  .pills { margin-left:auto; display:flex; gap:18px; align-items:center; }
+  .pills .cap { color:var(--mut); font-size:12px; margin-right:6px; }
+  .pill {
+    display:inline-flex; align-items:center; justify-content:center; min-width:104px; padding:4px 16px; border-radius:8px;
+    border:1px solid #5b9ee0; color:#12335f; font-weight:700; font-size:15px;
+    background:linear-gradient(#f4fbff 0%, #bde0fb 48%, #8fc6f4 52%, #c3e6ff 100%);
+    box-shadow:inset 0 1px 0 #fff, 0 1px 4px #3b86e844;
+  }
+  .pill.busy { border-color:#46a982; color:#0e3d2a; background:linear-gradient(#f2fff9 0%, #b9f0d6 48%, #86dbb5 52%, #c3f5de 100%); }
+
+  /* controls */
+  header { padding:8px 20px 10px; display:flex; gap:10px; flex-wrap:wrap; align-items:end; }
+  label { display:flex; flex-direction:column; gap:3px; color:var(--mut); font-size:12px; }
+  input, select { background:#fff; color:var(--ink); border:1px solid #b9c5e6; border-radius:8px; padding:6px 9px; font-size:14px; font-family:inherit; }
+  input:focus, select:focus { outline:2px solid #8fc0ff; border-color:#6aa9e6; }
+  #range { width:300px; } #port { width:96px; } #conc { width:100px; } #to { width:76px; }
+  button {
+    background:linear-gradient(#c9e5ff,#72b5f5); color:#0f2f5c; border:1px solid #4a8fdc; border-radius:8px;
+    padding:7px 16px; font-weight:600; font-family:inherit; cursor:pointer; box-shadow:inset 0 1px 0 #fffa;
+  }
+  button:hover { filter:brightness(1.05); }
+  button.sec { background:linear-gradient(#fff,#e8ecf8); border-color:#b7c2e2; color:#2b3a66; }
+  button:disabled { opacity:.5; cursor:default; filter:none; }
+  .tools { margin-left:auto; display:flex; gap:8px; align-items:end; flex-wrap:wrap; }
+
+  .bar { height:6px; margin:0 20px; background:#d9def2; border-radius:4px; overflow:hidden; }
+  .bar > div { height:100%; width:0; background:linear-gradient(90deg,#7cc4ff,#3b86e8); transition:width .3s; }
+  .stats { padding:7px 20px; color:var(--mut); display:flex; gap:22px; flex-wrap:wrap; font-size:13px; }
+  .stats b { color:var(--ink); }
+  #msg { padding:0 20px; color:var(--bad); min-height:18px; font-size:13px; }
+
+  .tabs { display:flex; gap:4px; padding:6px 20px 0; border-bottom:1px solid var(--line); }
+  .tab { background:transparent; border:1px solid transparent; border-bottom:0; box-shadow:none; color:var(--mut); border-radius:9px 9px 0 0; padding:7px 15px; }
+  .tab.active { background:#fff; border-color:var(--line); color:var(--ink); }
+
+  main { flex:1; overflow:auto; padding:0 20px 20px; }
+  table { width:100%; border-collapse:separate; border-spacing:0; background:var(--panel); border:1px solid var(--line2); border-top:0; }
+  th, td { text-align:left; padding:6px 12px; border-bottom:1px solid var(--line2); white-space:nowrap; }
+  th { position:sticky; top:0; z-index:1; background:#eef1fb; cursor:pointer; user-select:none; color:#55608a; font-weight:600; font-size:13px; }
+  td.motd { white-space:normal; max-width:380px; }
+  tr:hover td { background:#e9f3ff; }
+  td.icon { padding:4px 4px 4px 12px; width:38px; }
+  td.icon img, td.icon .noicon { width:26px; height:26px; border-radius:6px; display:block; image-rendering:pixelated; }
+  td.icon .noicon { border-radius:50%; image-rendering:auto; background:radial-gradient(circle at 35% 28%, #fff 0 12%, #a9d6ff 30%, #4f95f0 72%, #2f6fcf 100%); box-shadow:inset 0 -2px 3px #1d4fa355; }
+  td .copied { color:var(--good); font-weight:800; margin-left:6px; }
+  td.actions { white-space:nowrap; }
+  button.mini, button.add { padding:3px 9px; font-size:12px; border-radius:6px; margin-right:3px; }
+  button.mini { background:linear-gradient(#fff,#e8ecf8); border-color:#b7c2e2; color:#2b3a66; }
+  button.mini.on { background:linear-gradient(#ffe9a6,#f6bd3a); border-color:#d79c14; color:#4a3300; }
+  button.mini.sx { padding:3px 7px; }
+  button.add.done { background:#cfd6ea; border-color:#b7c2e2; color:#55608a; cursor:default; }
+  button.heart { background:transparent; border:0; box-shadow:none; color:#b3bddb; font-size:17px; padding:0 6px; }
+  button.heart.on { color:var(--pink); }
+  .note { padding:10px 4px; color:var(--mut); font-size:12px; }
+  .hidden { display:none; }
+
+  /* mascot panel (right side) */
+  #mascot { width:270px; flex:none; position:relative; overflow:hidden; border-left:1px solid var(--line);
+    background:radial-gradient(260px 260px at 70% 18%, #ffffffc0, #fff0 70%), linear-gradient(180deg,#eae4fb88,#cfe0fb88); }
+  #mascot::before, #mascot::after { content:""; position:absolute; border-radius:50%; background:#ffffff66; }
+  #mascot::before { width:260px; height:260px; right:-90px; top:40px; }
+  #mascot::after { width:170px; height:170px; left:-60px; bottom:120px; background:#b9d4fa44; }
+  #mascot img { position:absolute; left:50%; bottom:34px; width:100%; max-width:none; transform:translateX(-50%); filter:drop-shadow(0 10px 14px #2a3f7a33); }
+  #mascot .credit { position:absolute; left:0; right:0; bottom:0; height:34px; display:flex; align-items:center; justify-content:flex-end; padding:0 12px; gap:8px;
+    background:linear-gradient(90deg,#1c2b57,#2a407f); color:#e8f0ff; font-weight:700; letter-spacing:1px; font-size:13px; }
+  .no-mascot #mascot { display:none; }
+  @media (max-width: 1250px) { #mascot { display:none; } }
+
+  /* the dog that pops up when a scan finds its first server */
+  #dogpop { position:fixed; inset:0; display:none; align-items:center; justify-content:center; z-index:50; pointer-events:none;
+    background:radial-gradient(circle at center, #ffffffd9, #d9cff666 70%); }
+  #dogpop.show { display:flex; animation:fadein .2s both; }
+  #dogpop .box { text-align:center; animation:pop .7s cubic-bezier(.2,1.4,.4,1) both; }
+  #dogpop img { width:min(360px, 58vw); display:block; margin:0 auto; filter:drop-shadow(0 14px 18px #2a3f7a55); animation:wiggle 1.1s .7s ease-in-out infinite; transform-origin:50% 90%; }
+  #dogpop .bubble { display:inline-block; position:relative; margin-bottom:14px; padding:10px 20px; background:#fff; border:2px solid #6aa9e6; border-radius:20px;
+    font-weight:800; font-size:22px; color:#173a70; box-shadow:0 6px 16px #3b86e833; }
+  #dogpop .bubble::after { content:""; position:absolute; left:50%; bottom:-11px; width:18px; height:18px; background:#fff; border-right:2px solid #6aa9e6; border-bottom:2px solid #6aa9e6; transform:translateX(-50%) rotate(45deg); }
+  #dogpop .bubble small { display:block; font-weight:600; font-size:13px; color:var(--mut); }
+  @keyframes fadein { from { opacity:0 } to { opacity:1 } }
+  @keyframes pop { 0% { transform:scale(.1) rotate(-14deg); opacity:0 } 55% { transform:scale(1.14) rotate(5deg); opacity:1 } 80% { transform:scale(.96) rotate(-2deg) } 100% { transform:scale(1) rotate(0) } }
+  @keyframes wiggle { 0%,100% { transform:rotate(-3deg) } 50% { transform:rotate(3deg) } }
+  @media (prefers-reduced-motion: reduce) { #dogpop .box, #dogpop img { animation:none; } }
+
+
+  /* dark theme (default) */
+  body.dark { --ink:#e8ebfa; --mut:#98a2c8; --line:#363c60; --line2:#2b3050; --panel:rgba(27,31,53,.82); --acc:#6db4ff; --good:#4cd79a; --bad:#ff7b92;
+    background:radial-gradient(900px 520px at 88% 4%, #3a3f7a55, #0000 62%), radial-gradient(760px 560px at 4% 98%, #1d3f7a44, #0000 70%), linear-gradient(160deg,#14162a 0%,#1a1c33 50%,#101828 100%); }
+  body.dark .titlebar h1 { color:#eef1ff; }
+  body.dark .avatar { border-color:#4b5590; background:linear-gradient(#2a3260,#1b2142); box-shadow:0 2px 12px #000a; }
+  body.dark .pill { color:#e9f4ff; border-color:#3f7fc4; background:linear-gradient(#4a79b8 0%, #2c5694 48%, #234a82 52%, #2f5f9f 100%); box-shadow:inset 0 1px 0 #ffffff40, 0 1px 6px #0007; }
+  body.dark .pill.busy { color:#e6fff3; border-color:#3aa77a; background:linear-gradient(#3b9a74 0%, #217a57 48%, #186a4a 52%, #258a62 100%); }
+  body.dark input, body.dark select { background:#12152a; color:var(--ink); border-color:#3d4570; }
+  body.dark input:focus, body.dark select:focus { outline-color:#4d86d6; border-color:#5a96e6; }
+  body.dark button { background:linear-gradient(#5aa3f0,#2b6cc4); color:#fff; border-color:#3f86e0; box-shadow:inset 0 1px 0 #ffffff55; }
+  body.dark button.sec, body.dark button.mini { background:linear-gradient(#323a63,#242a4a); color:#dfe5ff; border-color:#454e7c; box-shadow:inset 0 1px 0 #ffffff1a; }
+  body.dark button.mini.on { background:linear-gradient(#e7b640,#b9851a); color:#201400; border-color:#e7b640; }
+  body.dark button.add.done { background:#2c3256; color:#98a2c8; border-color:#3b4272; }
+  body.dark button.heart { background:transparent; box-shadow:none; color:#5a6390; }
+  body.dark button.heart.on { color:#ff6b9a; }
+  body.dark .tab { background:transparent; box-shadow:none; color:var(--mut); border-color:transparent; }
+  body.dark .tab.active { background:#232848; color:var(--ink); border-color:var(--line); }
+  body.dark .bar { background:#252a49; }
+  body.dark th { background:#20254a; color:#a9b3da; }
+  body.dark tr:hover td { background:#262c52; }
+  body.dark td.icon .noicon { box-shadow:inset 0 -2px 3px #0a2a6a88; }
+  body.dark #mascot { border-left-color:var(--line); background:radial-gradient(260px 260px at 70% 18%, #5a63b844, #0000 70%), linear-gradient(180deg,#1c2040aa,#141a36aa); }
+  body.dark #mascot::before { background:#ffffff0d; } body.dark #mascot::after { background:#4f86e022; }
+  body.dark #mascot .credit { background:linear-gradient(90deg,#0d1330,#1b2a5c); }
+  body.dark #dogpop { background:radial-gradient(circle at center, #14162ae8, #0a0c1acc 75%); }
+  body.dark #dogpop .bubble, body.dark .toast .bubble { background:#232848; color:#eef1ff; border-color:#5a96e6; }
+  body.dark #dogpop .bubble::after, body.dark .toast .bubble::after { background:#232848; border-color:#5a96e6; }
+  body.dark #modal { background:#05071099; }
+  body.dark #modal .box { background:#1b1f3a; border-color:var(--line); box-shadow:0 14px 40px #000a; }
+  body.dark .empty .bubble { background:#232848; color:#dfe5ff; border-color:#454e7c; }
+
+  /* fun stuff */
+  .avatar { cursor:pointer; transition:transform .15s; } .avatar:active { transform:scale(.9) rotate(-8deg); }
+  .avatar.bark { animation:bounce .5s; }
+  @keyframes bounce { 0%,100% { transform:translateY(0) } 30% { transform:translateY(-14px) rotate(-8deg) } 60% { transform:translateY(0) rotate(6deg) } }
+  #quip { color:var(--mut); font-size:12px; min-height:16px; font-style:italic; }
+  .themebtn { padding:4px 10px; font-size:15px; }
+  #mascot img { cursor:pointer; transition:transform .2s; }
+  #mascot img.swap { animation:swap .45s; }
+  @keyframes swap { 0% { opacity:0; transform:translateX(-50%) translateY(30px) scale(.9) } 100% { opacity:1 } }
+  #mascot .say { position:absolute; left:16px; right:16px; top:22px; display:none; padding:8px 12px; border-radius:16px; border:2px solid #6aa9e6; background:#fff; color:#173a70; font-weight:700; font-size:13px; text-align:center; }
+  body.dark #mascot .say { background:#232848; color:#eef1ff; }
+  #mascot .say.show { display:block; animation:fadein .2s both; }
+  tr.fresh td { animation:fresh 1.4s ease-out; }
+  @keyframes fresh { from { background:#3b86e855 } to { background:transparent } }
+  .empty { text-align:center; padding:26px 10px 10px; color:var(--mut); }
+  .empty img { height:150px; display:block; margin:0 auto 6px; filter:drop-shadow(0 8px 10px #0005); }
+  .empty .bubble { display:inline-block; padding:6px 14px; border-radius:14px; border:2px solid #b7c2e2; background:#fff; color:#2b3a66; font-weight:700; }
+  .toast { position:fixed; right:18px; bottom:16px; z-index:70; display:none; align-items:flex-end; gap:6px; pointer-events:none; }
+  .toast.show { display:flex; animation:toastin .35s cubic-bezier(.2,1.5,.4,1) both; }
+  .toast img { height:120px; filter:drop-shadow(0 6px 8px #0006); }
+  .toast .bubble { position:relative; margin-bottom:50px; padding:8px 14px; background:#fff; border:2px solid #6aa9e6; border-radius:14px; font-weight:800; color:#173a70; }
+  .toast .bubble::after { content:""; position:absolute; right:-8px; bottom:12px; width:12px; height:12px; background:#fff; border-right:2px solid #6aa9e6; border-top:2px solid #6aa9e6; transform:rotate(45deg); }
+  @keyframes toastin { from { transform:translateY(60px); opacity:0 } to { transform:none; opacity:1 } }
+  .paw { position:fixed; top:-40px; z-index:55; font-size:26px; pointer-events:none; animation:fall linear forwards; }
+  @keyframes fall { to { transform:translateY(112vh) rotate(360deg); } }
+
+  /* settings dialog */
+  #modal { position:fixed; inset:0; background:#2a355a88; display:none; align-items:center; justify-content:center; z-index:60; }
+  #modal.open { display:flex; }
+  #modal .box { background:#f8f6ff; border:1px solid var(--line); border-radius:14px; padding:20px; width:560px; max-width:94vw; max-height:92vh; overflow:auto; box-shadow:0 14px 40px #1f2a4d44; }
+  #modal h3 { margin:0 0 12px; font-weight:600; font-size:18px; }
+  #modal .grid { display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; }
+  #modal .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  #modal label { margin-bottom:10px; }
+  #modal input[type=text], #modal input[type=url], #modal input[type=password], #modal select { width:100%; }
+  #modal .row { display:flex; gap:8px; align-items:end; }
+  #modal .row input { flex:1; }
+  #modal .check { flex-direction:row; align-items:center; gap:8px; color:var(--ink); font-size:13px; }
+  #modal .hint { color:var(--mut); font-size:12px; margin:-4px 0 10px; }
+  #modal .btns { display:flex; gap:8px; justify-content:flex-end; margin-top:6px; }
+  #settings-msg { min-height:18px; font-size:12px; color:var(--bad); margin-bottom:6px; }
+
+  /* ---- flat "settings panel" look: calm dark surfaces, rounded 8px controls, thin borders ---- */
+  :root { --surf:#ffffff; --surf2:#f1f3fb; --bd:#cfd6ee; --btn:#eef1fa; --btnh:#e2e7f6; --prim:#3b86e8; --primh:#2f76d4; --primtxt:#fff; --primdis:#9fc2f1; }
+  body.dark { --surf:#1d2038; --surf2:#252949; --bd:#363b60; --btn:#262a48; --btnh:#30355a; --prim:#4f94ec; --primh:#6aa6f3; --primtxt:#fff; --primdis:#2c3f66; }
+  body, button, input, select { font-family:"Segoe UI", system-ui, sans-serif; }
+  label { font-weight:600; font-size:12px; letter-spacing:.2px; }
+  input, select, body.dark input, body.dark select { background-color:var(--surf); color:var(--ink); border:1px solid var(--bd); border-radius:8px; padding:8px 11px; box-shadow:none; }
+  input::placeholder { color:var(--mut); opacity:.7; }
+  input:focus, select:focus, body.dark input:focus, body.dark select:focus { outline:none; border-color:var(--prim); box-shadow:0 0 0 1px var(--prim); }
+  select { appearance:none; -webkit-appearance:none; padding-right:32px;
+    background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'><path d='M1 1.5l5 5 5-5' fill='none' stroke='%239aa3c8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+    background-repeat:no-repeat; background-position:right 11px center; }
+  input[type=checkbox] { appearance:none; -webkit-appearance:none; width:18px; height:18px; padding:0; border-radius:5px; background:var(--surf); border:1px solid var(--bd); display:inline-grid; place-content:center; cursor:pointer; flex:none; }
+  input[type=checkbox]:checked { background:var(--prim); border-color:var(--prim); }
+  input[type=checkbox]:checked::after { content:""; width:9px; height:5px; border-left:2px solid #fff; border-bottom:2px solid #fff; transform:translateY(-1px) rotate(-45deg); }
+
+  button, body.dark button { background:var(--prim); background-image:none; color:var(--primtxt); border:1px solid transparent; border-radius:8px; padding:8px 16px; font-weight:600; box-shadow:none; transition:background .15s, border-color .15s; }
+  button:hover, body.dark button:hover { background:var(--primh); filter:none; }
+  button.sec, button.mini, body.dark button.sec, body.dark button.mini { background:var(--btn); background-image:none; color:var(--ink); border:1px solid var(--bd); box-shadow:none; }
+  button.sec:hover, button.mini:hover, body.dark button.sec:hover, body.dark button.mini:hover { background:var(--btnh); }
+  button:disabled, body.dark button:disabled { background:var(--primdis); color:#ffffff80; opacity:1; cursor:default; }
+  button.sec:disabled, button.mini:disabled, body.dark button.sec:disabled, body.dark button.mini:disabled { background:var(--btn); color:var(--mut); opacity:.55; border-color:var(--bd); }
+  button.mini.on, body.dark button.mini.on { background:#e0a92c33; color:#f2c14e; border-color:#e0a92c; }
+  button.mini, button.add { padding:5px 11px; font-size:12px; border-radius:7px; margin-right:4px; }
+  button.mini.sx { padding:5px 8px; }
+  button.add.done, body.dark button.add.done { background:var(--btn); color:var(--mut); border-color:var(--bd); }
+  button.heart, body.dark button.heart { background:transparent; border:0; padding:0 6px; }
+  .tab, body.dark .tab { background:transparent; border:0; border-bottom:2px solid transparent; border-radius:0; padding:9px 15px; color:var(--mut); }
+  .tab:hover, body.dark .tab:hover { background:transparent; color:var(--ink); }
+  .tab.active, body.dark .tab.active { background:transparent; color:var(--ink); border-bottom-color:var(--prim); }
+  .tabs { border-bottom:1px solid var(--bd); }
+  .themebtn { padding:6px 10px; }
+
+  .pill, body.dark .pill, body.dark .pill.busy, .pill.busy { background:var(--surf2); background-image:none; color:var(--ink); border:1px solid var(--bd); border-radius:8px; box-shadow:none; font-size:14px; padding:5px 16px; }
+  .pill.busy, body.dark .pill.busy { color:var(--good); border-color:var(--good); }
+
+  /* table rows as separate rounded cards */
+  main { scrollbar-width:thin; scrollbar-color:#5a6390 transparent; }
+  table, body.dark table { background:transparent; border:0; border-spacing:0 8px; border-collapse:separate; }
+  th, body.dark th { background:transparent; border:0; color:var(--mut); font-weight:600; font-size:12px; padding:10px 12px 2px; position:sticky; top:0; }
+  td, body.dark td { background:var(--surf); border-top:1px solid var(--bd); border-bottom:1px solid var(--bd); padding:9px 12px; }
+  td:first-child { border-left:1px solid var(--bd); border-radius:10px 0 0 10px; }
+  td:last-child { border-right:1px solid var(--bd); border-radius:0 10px 10px 0; }
+  tr:hover td, body.dark tr:hover td { background:var(--surf2); }
+  td.empty, body.dark td.empty { background:transparent; border:0; }
+  .bar { height:5px; background:var(--surf2); }
+  .bar > div { background:var(--prim); }
+  .note { padding:6px 4px; }
+
+  #modal .box, body.dark #modal .box { background:var(--surf); border:1px solid var(--bd); border-radius:12px; }
+  #modal h3 { font-size:17px; font-weight:700; }
+  #modal .check { font-weight:500; }
+  #modal .grid > label, #modal .grid2 > label { margin-bottom:12px; }
+  ::-webkit-scrollbar { width:10px; height:10px; } ::-webkit-scrollbar-thumb { background:#4a5280; border-radius:6px; border:2px solid transparent; background-clip:padding-box; } ::-webkit-scrollbar-track { background:transparent; }
+  #modal input[type=number] { width:100%; } #modal .grid > label, #modal .grid2 > label { min-width:0; }
+
+  /* pets (pictures that can wear a hat) */
+  .pet { position:relative; display:inline-block; line-height:0; }
+  .pet img { display:block; width:100%; }
+  .pet .hat { position:absolute; pointer-events:none; line-height:0; display:none; }
+  .pet .hat svg { width:100%; height:100%; display:block; filter:drop-shadow(0 3px 3px #0006); }
+  #mascot .pet { position:absolute; left:0; right:0; bottom:34px; width:100%; }
+  #mascot img { position:static; width:100%; transform:none; filter:drop-shadow(0 10px 14px #2a3f7a33); }
+  @keyframes swap { 0% { opacity:0; transform:translateY(30px) scale(.9) } 100% { opacity:1; transform:none } }
+  #mascot .pet.swap { animation:swap .45s; }
+  #dogpop .pet { width:min(360px, 58vw); }
+  #dogpop img { width:100%; margin:0; }
+  .toast .pet { height:120px; } .toast .pet img { height:120px; width:auto; }
+  /* queue, tags, details */
+  #queue-box { margin:0 20px 6px; padding:6px 10px; border:1px solid var(--bd); border-radius:8px; background:var(--surf); display:flex; gap:8px; flex-wrap:wrap; align-items:center; font-size:12px; }
+  #queue-list { display:flex; gap:6px; flex-wrap:wrap; flex:1; }
+  .qjob { background:var(--surf2); border:1px solid var(--bd); border-radius:999px; padding:2px 6px 2px 10px; display:inline-flex; gap:6px; align-items:center; }
+  .qjob button { padding:0 5px; background:transparent; color:var(--mut); border:0; font-size:13px; }
+  .chips { margin-top:3px; display:flex; gap:4px; flex-wrap:wrap; }
+  .chip { background:#4f94ec22; color:var(--acc); border:1px solid #4f94ec66; border-radius:999px; padding:0 7px; font-size:11px; line-height:17px; }
+  tr.grouphead td, body.dark tr.grouphead td { background:transparent; border:0; padding:12px 6px 0; font-weight:700; color:var(--acc); cursor:pointer; }
+  #detail { position:fixed; inset:0; background:#05071099; display:none; align-items:center; justify-content:center; z-index:60; }
+  #detail.open { display:flex; }
+  #detail .box { background:var(--surf); border:1px solid var(--bd); border-radius:12px; padding:20px; width:520px; max-width:94vw; max-height:92vh; overflow:auto; }
+  #detail h3 { margin:0 0 4px; font-size:17px; } #detail .hint { color:var(--mut); font-size:12px; margin-bottom:10px; word-break:break-word; }
+  #detail label { margin-bottom:10px; } #detail input, #detail textarea { width:100%; }
+  textarea { background:var(--surf); color:var(--ink); border:1px solid var(--bd); border-radius:8px; padding:8px 11px; font:inherit; resize:vertical; }
+  textarea:focus { outline:none; border-color:var(--prim); box-shadow:0 0 0 1px var(--prim); }
+  #detail .cap2 { color:var(--mut); font-size:12px; font-weight:600; margin-bottom:4px; }
+  #d-chart { background:var(--surf2); border:1px solid var(--bd); border-radius:8px; padding:6px; min-height:100px; color:var(--mut); font-size:12px; }
+  #d-chart svg { width:100%; height:auto; display:block; }
+  #detail .btns { display:flex; gap:8px; justify-content:flex-end; margin-top:12px; }
+  #queue-box.hidden { display:none; }
+  #dogpop .pet { display:block; margin:0 auto; }
+  .chip { white-space:nowrap; } td.motd { min-width:220px; }
+
+  /* snow (Santa season) */
+  #snow { position:fixed; inset:0; pointer-events:none; z-index:8; overflow:hidden; }
+  .flake { position:absolute; top:-20px; color:#fff; opacity:.85; text-shadow:0 0 4px #9cc7ff; animation:snowfall linear infinite; user-select:none; }
+  @keyframes snowfall { 0% { transform:translate3d(0,-20px,0) rotate(0); } 50% { transform:translate3d(30px,52vh,0) rotate(180deg); } 100% { transform:translate3d(-20px,106vh,0) rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .flake { animation:none; display:none; } }
+  /* radio dog */
+  #radio { position:fixed; left:14px; bottom:10px; z-index:30; display:flex; align-items:flex-end; gap:8px; pointer-events:none; }
+  #radio > * { pointer-events:auto; }
+  .r-dog { position:relative; width:84px; cursor:pointer; transition:transform .15s; }
+  .r-dog img { width:100%; display:block; filter:drop-shadow(0 6px 8px #0007); }
+  .r-dog:hover { transform:translateY(-3px) rotate(-3deg); }
+  .r-dog.playing img { animation:bob .6s ease-in-out infinite; transform-origin:50% 100%; }
+  @keyframes bob { 0%,100% { transform:rotate(-3deg) } 50% { transform:rotate(3deg) translateY(-4px) } }
+  .eq { position:absolute; right:-6px; top:2px; display:none; gap:2px; align-items:flex-end; height:18px; }
+  .r-dog.playing .eq { display:flex; }
+  .eq i { width:3px; background:var(--acc); border-radius:2px; animation:eq .7s ease-in-out infinite; }
+  .eq i:nth-child(2) { animation-delay:.15s; } .eq i:nth-child(3) { animation-delay:.3s; } .eq i:nth-child(4) { animation-delay:.45s; }
+  @keyframes eq { 0%,100% { height:4px } 50% { height:18px } }
+  #radio-panel { width:250px; padding:10px 12px; background:var(--surf); border:1px solid var(--bd); border-radius:12px; box-shadow:0 10px 30px #0008; margin-bottom:6px; }
+  #radio-panel.hidden { display:none; }
+  .r-top { display:flex; justify-content:space-between; align-items:center; }
+  .r-title { font-weight:700; font-size:13px; }
+  .r-x { background:transparent !important; border:0 !important; color:var(--mut) !important; padding:0 4px !important; }
+  .r-track { font-size:12px; color:var(--mut); margin:2px 0 6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #radio-panel input[type=range] { width:100%; padding:0; border:0; background:transparent; accent-color:var(--prim); box-shadow:none; }
+  .r-time { display:flex; justify-content:space-between; font-size:11px; color:var(--mut); margin-bottom:4px; }
+  .r-ctl { display:flex; gap:6px; align-items:center; }
+  .r-ctl button { padding:5px 11px; }
+  .r-ctl input[type=range] { width:70px; margin-left:auto; }
+  /* rating */
+  #rate { position:fixed; inset:0; background:#05071099; display:none; align-items:center; justify-content:center; z-index:80; }
+  #rate.open { display:flex; }
+  #rate .box { width:340px; max-width:92vw; text-align:center; background:var(--surf); border:1px solid var(--bd); border-radius:14px; padding:22px 20px; box-shadow:0 14px 40px #000a; }
+  #rate h3 { margin:0 0 4px; font-size:20px; } #rate .hint { color:var(--mut); font-size:13px; margin-bottom:12px; }
+  .stars { display:flex; justify-content:center; gap:4px; margin-bottom:14px; }
+  .stars button { background:transparent !important; border:0 !important; box-shadow:none !important; font-size:38px; line-height:1; padding:0 3px !important; color:#5a6390 !important; transition:transform .1s, color .1s; }
+  .stars button.on { color:#f2b01e !important; transform:scale(1.12); }
+  #rate-result img { height:230px; display:block; margin:0 auto 8px; filter:drop-shadow(0 8px 10px #0006); animation:pop .6s cubic-bezier(.2,1.4,.4,1) both; }
+  .rate-msg { font-size:17px; font-weight:800; }
+  /* the "bad rating" prank: glitch, blackout, evil Tsike */
+  body.glitching #app { animation:glitch .18s steps(2) infinite; }
+  @keyframes glitch { 0% { transform:translate(-6px,2px) skewX(3deg); filter:hue-rotate(40deg) saturate(2.5) contrast(1.4); }
+    25% { transform:translate(5px,-3px); filter:invert(.9) hue-rotate(120deg); }
+    50% { transform:translate(-3px,4px) skewX(-5deg); filter:hue-rotate(-60deg) contrast(2); clip-path:inset(12% 0 40% 0); }
+    75% { transform:translate(8px,0); filter:saturate(0) contrast(1.8); clip-path:inset(0 0 55% 0); }
+    100% { transform:translate(0,-2px); filter:hue-rotate(90deg) brightness(1.4); } }
+  #glitch { position:fixed; inset:0; z-index:90; background:#000; opacity:0; pointer-events:none; }
+  #glitch.dark { opacity:1; transition:opacity .9s ease-in; pointer-events:auto; }
+  #scream { position:fixed; inset:0; z-index:95; display:none; align-items:center; justify-content:center; background:radial-gradient(circle, #300 0%, #000 70%); cursor:pointer; }
+  #scream.show { display:flex; animation:shake .06s linear infinite; }
+  #scream img { max-height:96vh; max-width:96vw; transform:scale(1.1); filter:drop-shadow(0 0 40px #f00); animation:zoomin .25s ease-out both; }
+  @keyframes zoomin { from { transform:scale(.2); } to { transform:scale(1.1); } }
+  @keyframes shake { 0% { transform:translate(3px,-3px); } 50% { transform:translate(-4px,2px); } 100% { transform:translate(2px,4px); } }
+  #scream .hint2 { position:absolute; bottom:14px; left:0; right:0; text-align:center; color:#a33; font-size:13px; opacity:0; transition:opacity .6s; }
+  #scream.canclose .hint2 { opacity:1; }
+
+  /* ---- multi-select, pet status, achievements, stinky Tsike ---- */
+  th.sel, td.sel { width:30px; padding-left:12px; padding-right:2px; }
+  td.icon { padding-left:6px; }
+  tr.selrow td { background:#3b86e822 !important; }
+  #selbar { position:fixed; left:50%; bottom:18px; transform:translateX(-50%); z-index:45; display:flex; gap:8px; align-items:center; background:var(--surf); border:1px solid var(--prim); border-radius:12px; padding:8px 12px; box-shadow:0 10px 30px #0008; font-size:13px; }
+  #selbar.hidden { display:none; }
+  #selbar button { padding:6px 12px; }
+  #sel-del { background:#d9453d !important; border-color:#d9453d !important; color:#fff !important; }
+  #sel-del:disabled { opacity:.5; }
+  #petbox { margin-right:auto; display:flex; align-items:center; gap:5px; font-size:12px; white-space:nowrap; }
+  #petbox .mood { font-size:18px; cursor:default; }
+  #petbox .hbar { width:46px; height:8px; border-radius:6px; background:#0004; border:1px solid #ffffff33; overflow:hidden; }
+  #petbox .hbar i { display:block; height:100%; width:80%; background:linear-gradient(90deg,#f6bd3a,#7fd36b); transition:width .5s; }
+  #petbox .hbar.low i { background:#e4574d; }
+  #petbox button.mini { padding:2px 8px; margin:0; }
+  #ach { position:fixed; inset:0; background:#05071099; display:none; align-items:center; justify-content:center; z-index:70; }
+  #ach.open { display:flex; }
+  #ach .box { width:520px; max-width:94vw; max-height:90vh; overflow:auto; background:var(--surf); border:1px solid var(--bd); border-radius:12px; padding:18px 18px 12px; box-shadow:0 14px 40px #000a; }
+  #ach h3 { margin:0 0 10px; font-size:18px; }
+  .achrow { display:flex; gap:12px; align-items:center; padding:9px 10px; border:1px solid var(--bd); border-radius:10px; margin-bottom:7px; background:var(--surf2); }
+  .achrow .ai { font-size:26px; width:36px; text-align:center; filter:grayscale(1); opacity:.45; }
+  .achrow.done .ai { filter:none; opacity:1; }
+  .achrow .at { flex:1; min-width:0; }
+  .achrow .an { font-weight:700; font-size:14px; }
+  .achrow .ad { color:var(--mut); font-size:12px; }
+  .achrow .ap { height:5px; border-radius:4px; background:#0004; margin-top:5px; overflow:hidden; }
+  .achrow .ap i { display:block; height:100%; background:var(--prim); }
+  .achrow.done .ap i { background:#7fd36b; }
+  .achrow .adt { color:var(--mut); font-size:11px; white-space:nowrap; }
+  .achrow.plat { border-color:#bcd7ff; background:linear-gradient(120deg,#26324f,#3a4a73 40%,#26324f); }
+  .achrow.plat.done { background:linear-gradient(120deg,#9fb6d8,#f4f9ff 45%,#9fb6d8); background-size:200% 100%; animation:platshine 3s linear infinite; }
+  .achrow.plat.done .an, .achrow.plat.done .ad, .achrow.plat.done .adt { color:#14213d; }
+  @keyframes platshine { to { background-position:-200% 0; } }
+  body.platinum #mascot img { filter:drop-shadow(0 0 10px #e8f4ff) drop-shadow(0 0 26px #8cc4ff); }
+  body.platinum #ach-btn { border-color:#bcd7ff; color:#dff0ff; box-shadow:0 0 10px #8cc4ff88; }
+  #stinky { position:fixed; inset:0; z-index:90; display:none; align-items:center; justify-content:center; background:radial-gradient(circle, #3b4a1488, #0009 75%); cursor:pointer; overflow:hidden; }
+  #stinky.show { display:flex; animation:fadein .25s both; }
+  #stinky img { max-height:86vh; max-width:80vw; filter:drop-shadow(0 0 30px #8fbf2a); animation:stinkwob .5s ease-in-out infinite alternate; }
+  @keyframes stinkwob { from { transform:rotate(-2deg) scale(1); } to { transform:rotate(2deg) scale(1.04); } }
+  #stinky .cloud { position:absolute; width:260px; height:260px; border-radius:50%; background:radial-gradient(circle, #9acb3caa, #9acb3c00 70%); animation:cloudup 3.2s ease-in infinite; }
+  #stinky .c1 { left:12%; bottom:-80px; } #stinky .c2 { left:42%; bottom:-120px; animation-delay:.8s; } #stinky .c3 { right:10%; bottom:-90px; animation-delay:1.6s; }
+  @keyframes cloudup { from { transform:translateY(0) scale(.7); opacity:0; } 30% { opacity:1; } to { transform:translateY(-90vh) scale(1.5); opacity:0; } }
+  #stinky .st-cap { position:absolute; bottom:22px; left:0; right:0; text-align:center; font-size:26px; font-weight:800; color:#d6f58a; text-shadow:0 2px 8px #000; }
+  main { padding-bottom:110px !important; } /* the last rows scroll clear of the radio Tsike */
+
+  /* ---- ultra-secret salute Tsike, wheel of fortune, dev menu, long glitch ---- */
+  #salut { position:fixed; inset:0; z-index:92; display:none; align-items:flex-end; justify-content:center; background:#040a22; cursor:pointer; overflow:hidden; }
+  #salut.show { display:flex; animation:fadein .4s both; }
+  #salut canvas { position:absolute; inset:0; width:100%; height:100%; }
+  #salut .s-flag { position:absolute; left:-5%; right:-5%; bottom:0; height:92px; display:flex; flex-direction:column; transform-origin:50% 100%; animation:flagwave 2.4s ease-in-out infinite alternate; }
+  #salut .s-flag i { flex:1; display:block; } #salut .s-flag i:first-child { background:#0057b7; } #salut .s-flag i:last-child { background:#ffd700; }
+  @keyframes flagwave { from { transform:skewX(-2deg) scaleY(.96); } to { transform:skewX(2deg) scaleY(1.04); } }
+  #salut img { position:relative; z-index:2; height:min(66vh,560px); margin-bottom:46px; filter:drop-shadow(0 0 26px #ffd70099); animation:salutrise 1s cubic-bezier(.2,1.3,.4,1) both, salutbob 1.1s 1s ease-in-out infinite alternate; transform-origin:50% 100%; }
+  @keyframes salutrise { from { transform:translateY(120%) scale(.7); } to { transform:none; } }
+  @keyframes salutbob { from { transform:rotate(-2.5deg) translateY(0); } to { transform:rotate(2.5deg) translateY(-12px); } }
+  #salut .s-cap { position:absolute; top:5vh; left:0; right:0; text-align:center; z-index:3; font-size:clamp(30px,6vw,64px); font-weight:900; background:linear-gradient(180deg,#4da3ff 0 50%,#ffd700 50%); -webkit-background-clip:text; background-clip:text; color:transparent; filter:drop-shadow(0 4px 10px #000); animation:pop .8s .3s cubic-bezier(.2,1.4,.4,1) both; }
+  #salut .s-hint { position:absolute; top:calc(5vh + 78px); left:0; right:0; text-align:center; z-index:3; font-size:12px; color:#7d8bb8; }
+  #wheel { position:fixed; inset:0; background:#05071099; display:none; align-items:center; justify-content:center; z-index:70; }
+  #wheel.open { display:flex; }
+  #wheel .box { width:420px; max-width:94vw; max-height:94vh; overflow:auto; text-align:center; background:var(--surf); border:1px solid var(--bd); border-radius:14px; padding:18px; box-shadow:0 14px 40px #000a; }
+  #wheel h3 { margin:0 0 2px; font-size:20px; } #wheel .hint { color:var(--mut); font-size:13px; margin-bottom:8px; }
+  .w-stage { position:relative; width:300px; height:300px; margin:6px auto 8px; }
+  .w-stage canvas { width:300px; height:300px; transition:transform 5s cubic-bezier(.15,.75,.1,1); border-radius:50%; box-shadow:0 0 0 5px #0006, 0 8px 24px #0008; }
+  .w-ptr { position:absolute; left:50%; top:-12px; transform:translateX(-50%); z-index:2; font-size:30px; line-height:1; color:#ffd23f; filter:drop-shadow(0 2px 3px #000); }
+  .w-res { min-height:26px; font-weight:800; font-size:17px; margin:4px 0 8px; }
+  .w-res.jack { color:#ffd23f; font-size:24px; animation:pop .6s cubic-bezier(.2,1.4,.4,1) both; text-shadow:0 0 14px #ffb400; }
+  #w-legend { display:flex; flex-wrap:wrap; gap:4px 10px; justify-content:center; font-size:11px; color:var(--mut); margin-bottom:10px; }
+  #w-legend span::before { content:''; display:inline-block; width:9px; height:9px; border-radius:3px; background:var(--c); margin-right:4px; }
+  #wheel .btns { display:flex; gap:10px; justify-content:center; align-items:center; }
+  #wheel-n { background:#d9453d; color:#fff; border-radius:9px; padding:0 6px; font-size:11px; margin-left:4px; }
+  #wheel-n.zero { display:none; }
+  body.jackpot::before { content:''; position:fixed; inset:0; z-index:85; pointer-events:none; background:radial-gradient(circle,#ffd23f99,#ffb40000 70%); animation:jackflash .5s ease-in-out 6 alternate; }
+  @keyframes jackflash { from { opacity:.1; } to { opacity:1; } }
+  #dev { position:fixed; inset:0; background:#05071099; display:none; align-items:center; justify-content:center; z-index:99; }
+  #dev.open { display:flex; }
+  #dev .box { width:640px; max-width:96vw; max-height:92vh; overflow:auto; background:var(--surf); border:1px dashed #e0902f; border-radius:12px; padding:16px 18px; box-shadow:0 14px 40px #000a; }
+  #dev h3 { margin:0 0 8px; } #dev h4 { margin:14px 0 6px; color:var(--mut); font-size:12px; text-transform:uppercase; letter-spacing:.06em; }
+  .dev-info { font-size:12px; line-height:1.7; color:var(--mut); display:grid; grid-template-columns:1fr 1fr; gap:0 14px; }
+  .dev-info b { color:var(--ink); }
+  .dev-grid { display:flex; flex-wrap:wrap; gap:6px; }
+  .dev-grid button { padding:5px 10px; font-size:12px; }
+  #dev select { padding:3px 6px; }
+  /* long glitch (1-2 stars): scan lines + a harder second phase */
+  body.glitching::after { content:''; position:fixed; inset:0; z-index:89; pointer-events:none; background:repeating-linear-gradient(0deg,#0000 0 2px,#0006 2px 3px); animation:scan .12s steps(2) infinite; }
+  @keyframes scan { 0% { opacity:.5; transform:translateY(0); } 100% { opacity:.95; transform:translateY(3px); } }
+  body.glitch-hard #app { animation:glitch2 .11s steps(2) infinite !important; }
+  @keyframes glitch2 { 0% { transform:translate(-14px,4px) skewX(8deg); filter:hue-rotate(90deg) saturate(4) contrast(1.8) blur(1px); clip-path:inset(0 0 30% 0); }
+    33% { transform:translate(12px,-6px) skewX(-6deg); filter:invert(1) hue-rotate(200deg); clip-path:inset(35% 0 0 0); }
+    66% { transform:translate(-8px,8px) scale(1.03); filter:saturate(0) contrast(3) brightness(1.4); clip-path:inset(10% 0 45% 0); }
+    100% { transform:translate(16px,0) skewX(10deg); filter:hue-rotate(-90deg) contrast(2.2); } }
+
+  /* ---- extras: dialogs, score badge, shop, album, game, quiet mode ---- */
+  .dlg { position:fixed; inset:0; background:#05071099; display:none; align-items:center; justify-content:center; z-index:70; }
+  .dlg.open { display:flex; }
+  .dlg .box { width:460px; max-width:94vw; max-height:92vh; overflow:auto; background:var(--surf); border:1px solid var(--bd); border-radius:14px; padding:18px; box-shadow:0 14px 40px #000a; }
+  .dlg h3 { margin:0 0 8px; font-size:19px; } .dlg .btns { display:flex; justify-content:flex-end; gap:10px; margin-top:12px; }
+  .score { display:inline-block; margin-left:6px; padding:0 6px; border-radius:8px; font-size:11px; font-weight:700; background:#5a639044; color:var(--mut); }
+  .score.hi { background:#2fa37a33; color:#5fe0b0; } .score.mid { background:#e0902f33; color:#f4bb6a; }
+  .shoprow { display:flex; align-items:center; gap:10px; padding:8px 10px; border:1px solid var(--bd); border-radius:10px; margin-bottom:6px; background:var(--surf2); }
+  .shoprow .sw { width:30px; height:30px; border-radius:8px; flex:none; border:1px solid #fff3; }
+  .shoprow .st { flex:1; min-width:0; } .shoprow .sn { font-weight:700; font-size:14px; } .shoprow .sd { color:var(--mut); font-size:12px; }
+  .shoprow button { padding:5px 12px; min-width:92px; }
+  .shoprow.equipped { border-color:var(--prim); }
+  #album-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(104px,1fr)); gap:8px; }
+  #album-grid h4 { grid-column:1/-1; margin:8px 0 0; color:var(--mut); font-size:12px; text-transform:uppercase; letter-spacing:.06em; }
+  .acell { text-align:center; font-size:11px; color:var(--mut); }
+  .acell img { width:100%; height:104px; object-fit:contain; display:block; background:var(--surf2); border-radius:10px; padding:4px; }
+  .acell.unseen img { filter:brightness(0) opacity(.35); } 
+  #g-cv { width:400px; max-width:100%; background:linear-gradient(#10163a,#1d2a5c); border-radius:10px; display:block; margin:8px auto; cursor:none; }
+  #upd { position:fixed; top:10px; left:50%; transform:translateX(-50%); z-index:96; background:var(--surf); border:1px solid var(--prim); border-radius:12px; padding:8px 12px; box-shadow:0 10px 30px #0008; display:flex; gap:8px; align-items:center; }
+  #upd.hidden { display:none; }
+  body.quiet #snow, body.quiet .paw { display:none !important; }
+  body.quiet *, body.quiet *::before, body.quiet *::after { animation-duration:.001s !important; animation-iteration-count:1 !important; transition-duration:.001s !important; }
+</style>
+</head>
+<body class="dark">
+<div id="app">
+ <div id="main-col">
+  <div class="titlebar">
+    <img class="avatar" id="avatar" src="assets/tsike-face.png" alt="" title="Pet me!">
+    <div><h1><b>Tsike!</b> scanner</h1><div class="sub">Minecraft server finder</div><div id="quip"></div></div>
+    <div class="pills">
+      <button class="sec themebtn" id="theme-btn" type="button" title="Dark / light theme">🌙</button>
+      <span><span class="cap">Status</span><span class="pill" id="pill-status">Idle</span></span>
+      <span><span class="cap">Found</span><span class="pill" id="pill-found">0</span></span>
+    </div>
+  </div>
+  <header>
+    <label>IP / range(s) &mdash; e.g. 1.2.3.4:25565, 10.0.0.0/24
+      <input id="range" value="192.168.1.0/24" spellcheck="false"></label>
+    <label style="flex-direction:row;align-items:center;gap:6px;padding-bottom:8px"><input id="rnd" type="checkbox"> Random IPs</label>
+    <label>How many <input id="cnt" type="number" value="10000" min="1" style="width:96px"></label>
+    <label>Default port <input id="port" type="number" value="25565"></label>
+    <label>Concurrency <input id="conc" type="number" value="1000" min="1" max="20000"></label>
+    <label>Timeout (s) <input id="to" type="number" value="3" step="0.5" min="0.5"></label>
+    <label>Only versions <input id="ver" style="width:130px" placeholder="1.20, 1.21" spellcheck="false"></label>
+    <button id="start">Start</button>
+    <button id="stop" class="sec" disabled title="Pause: the scan is remembered and can be resumed, even after closing the app">Pause</button>
+    <button id="resume" class="sec hidden">Resume</button>
+    <button id="queue-add" class="sec" title="Add the current settings to the scan queue">+ Queue</button>
+    <div class="tools">
+      <label>Tag <select id="tagfilter"><option value="">All</option></select></label>
+      <label>Filter <input id="filter" placeholder="motd / version / ip" style="width:150px"></label>
+      <label>Min version <input id="f-minver" placeholder="1.20" style="width:58px"></label>
+      <label>Software <select id="f-mods"><option value="">Any</option><option value="vanilla">Vanilla</option><option value="plugins">Plugins (Paper, Spigot)</option><option value="mods">Mods (Forge, Fabric)</option></select></label>
+      <label>Order <select id="sort-mode"><option value="">Table order</option><option value="score">Best score</option></select></label>
+      <button id="export-csv" class="sec" title="Export the shown servers as CSV (Excel)">CSV</button>
+      <button id="export" class="sec">Export shown (<span id="export-count">0</span>)</button>
+      <button id="import" class="sec" title="Load servers from a minecraft-servers.json file">Import JSON</button>
+      <button id="save-session" class="sec" title="The list is also saved automatically and restored on the next start">Save session</button>
+      <button id="clear-list" class="sec" title="Empty the Results list (saved servers are kept)">Clear list</button>
+      <button id="shop-btn" class="sec" title="Bone shop (Alt+S)">🛍</button>
+      <button id="album-btn" class="sec" title="Album of all Tsikes (Alt+B)">📖</button>
+      <button id="game-btn" class="sec" title="Bone catch mini-game (Alt+G)">🎮</button>
+      <button id="quiet-btn" class="sec" title="Quiet mode (Alt+Q)">🔊</button>
+      <button id="wheel-btn" class="sec" title="Wheel of Fortune">🎡 Wheel of Fortune<b id="wheel-n" class="zero">0</b></button>
+      <button id="ach-btn" class="sec" title="Achievements">🏆 Achievements</button>
+      <button id="settings-btn" class="sec" title="Settings">⚙ Settings</button>
+    </div>
+  </header>
+  <div class="bar"><div id="fill"></div></div>
+  <div class="stats">
+    <span>Scanned <b id="s-scanned">0</b> / <b id="s-total">0</b></span>
+    <span>Open <b id="s-open">0</b></span>
+    <span>Servers <b id="s-found">0</b></span>
+    <span>Rate <b id="s-rate">0</b>/s</span>
+    <span id="dbinfo"></span>
+    <span id="outbox" style="color:var(--acc);font-weight:600"></span>
+    <span id="import-info" style="color:var(--good);font-weight:600"></span>
+  </div>
+  <div id="queue-box" class="hidden"><b>Queue</b><span id="queue-list"></span><button id="queue-run" class="mini">Run queue</button><button id="queue-clear" class="sec mini">Clear</button></div>
+  <div id="msg"></div>
+  <nav class="tabs">
+    <button class="tab active" data-tab="results" type="button">Results (<span id="results-count">0</span>)</button>
+    <button class="tab" data-tab="saved" type="button">♥ Saved (<span id="saved-count">0</span>)</button>
+    <button class="tab" data-tab="discord" type="button">⭐ Saved on Discord (<span id="discord-count">0</span>)</button>
+    <button class="tab" data-tab="stats" type="button">📊 Stats</button>
+    <button class="tab" data-tab="blocked" type="button">❌ Blocked (<span id="blocked-count">0</span>)</button>
+  </nav>
+  <main>
+    <section id="tab-results">
+      <table>
+        <thead><tr>
+          <th class="sel"><input type="checkbox" id="sel-all-results" title="Select all shown"></th>
+          <th></th><th></th><th data-k="ip">Address (IP:port)</th><th data-k="motd">MOTD</th>
+          <th data-k="mc_version">MC version</th><th data-k="version">Server software</th><th data-k="online">Players</th><th data-k="latency_ms">Ping</th><th></th>
+        </tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </section>
+    <section id="tab-saved" class="hidden">
+      <table>
+        <thead><tr>
+          <th class="sel"><input type="checkbox" id="sel-all-saved" title="Select all shown"></th>
+          <th></th><th></th><th>Address (IP:port)</th><th>MOTD</th>
+          <th>MC version</th><th>Server software</th><th>Players</th><th>Ping</th><th></th>
+        </tr></thead>
+        <tbody id="saved-rows"></tbody>
+      </table>
+      <div class="note">♥ favorites. Servers you track (🔔) are re-checked in the background and also live here.</div>
+    </section>
+    <section id="tab-discord" class="hidden">
+      <table>
+        <thead><tr>
+          <th class="sel"><input type="checkbox" id="sel-all-discord" title="Select all shown"></th>
+          <th></th><th></th><th>Address (IP:port)</th><th>MOTD</th>
+          <th>MC version</th><th>Server software</th><th>Players</th><th>Ping</th><th></th>
+        </tr></thead>
+        <tbody id="discord-rows"></tbody>
+      </table>
+      <div class="note">Servers marked ⭐ (in Discord or with the ⭐ button here). They stay after restarts. ❌ removes the Discord message and blocks the server.</div>
+    </section>
+    <section id="tab-stats" class="hidden">
+      <div class="note" id="stats-tip"></div>
+      <label style="flex-direction:row;align-items:center;gap:8px;margin-bottom:4px">Group by
+        <select id="stats-mask"><option value="24">/24 subnet</option><option value="16">/16 subnet</option></select></label>
+      <table>
+        <thead><tr><th>Subnet</th><th>Servers</th><th>Players</th><th></th></tr></thead>
+        <tbody id="stats-rows"></tbody>
+      </table>
+    </section>
+    <section id="tab-blocked" class="hidden">
+      <table>
+        <thead><tr><th></th><th>Address (IP:port)</th><th>MOTD</th><th>Software</th><th>Blocked</th><th></th></tr></thead>
+        <tbody id="blocked-rows"></tbody>
+      </table>
+      <div class="note">Blocked servers never show up in scans, imports or the saved session again, and the scanner never connects to them. Use Unblock to allow one again.</div>
+    </section>
+  </main>
+ </div>
+ <aside id="mascot"><div class="say" id="say"></div><div class="pet" id="mascot-pet"><img id="mascot-img" src="assets/tsike.png" alt="" title="Click me!"><span class="hat"></span></div><div class="credit"><div id="petbox"><span id="mood-emoji" class="mood">😺</span><div class="hbar" id="hbar" title="Fullness"><i id="hfill"></i></div><span id="bone-count">🦴 0</span><button id="feed-btn" class="mini" type="button" title="Feed Tsike with bones">🍖</button></div>Tsike!</div></aside>
+</div>
+
+<div id="dogpop"><div class="box">
+  <div class="bubble"><span id="dog-title">Tsike! Found a server!</span><small id="dog-addr"></small></div>
+  <div class="pet" id="dog-pet"><img id="dog-img" src="assets/tsike.png" alt=""><span class="hat"></span></div>
+</div></div>
+<div class="toast" id="toast"><div class="bubble" id="toast-text"></div><div class="pet" id="toast-pet"><img id="toast-img" src="assets/tsike-wave.png" alt=""><span class="hat"></span></div></div>
+
+<div id="detail"><div class="box">
+  <h3 id="d-title">Server</h3>
+  <div class="hint" id="d-motd"></div>
+  <label>Tags (comma separated, e.g. survival, creative, waiting for mod)
+    <input id="d-tags" type="text" spellcheck="false" placeholder="survival, creative"></label>
+  <label>Group / folder (used in the ♥ Saved tab)
+    <input id="d-group" type="text" list="d-groups" spellcheck="false" placeholder="e.g. Good servers"><datalist id="d-groups"></datalist></label>
+  <label>Note
+    <textarea id="d-note" rows="3" spellcheck="false" placeholder="anything you want to remember"></textarea></label>
+  <div class="cap2">Players online, last 24 h</div>
+  <div id="d-chart"></div>
+  <div class="btns"><button id="d-cancel" class="sec" type="button">Cancel</button><button id="d-save" type="button">Save</button></div>
+</div></div>
+
+<div id="modal"><div class="box">
+  <h3>Settings</h3>
+  <label>Discord bot token <span id="token-state" style="color:var(--mut)"></span>
+    <input id="set-token" type="password" placeholder="paste the bot token (leave empty to keep the saved one)" autocomplete="off" spellcheck="false"></label>
+  <div class="grid2">
+    <label>Channel ID <input id="set-channel" type="text" spellcheck="false"></label>
+    <label>Role ID to ping (tracking alerts) <input id="set-role" type="text" spellcheck="false"></label>
+  </div>
+  <label>Who may use ⭐ / ❌ in Discord (user IDs, comma separated; empty = anyone who can react in the channel)
+    <input id="set-allowed" type="text" spellcheck="false"></label>
+  <label class="check"><input id="set-auto" type="checkbox"> Auto-send every newly found server to the Discord channel</label>
+  <div class="hint">The &ldquo;Discord&rdquo; button on a row sends just that server. The token is stored only on this computer and is never shown again.</div>
+  <div class="row" style="margin-bottom:10px"><button id="set-test" class="sec" type="button">Test bot</button><span id="test-result" style="font-size:12px"></span></div>
+  <div class="grid">
+    <label>Track: check every (s) <input id="set-tint" type="number" min="15" max="3600"></label>
+    <label>Alert if online rises by <input id="set-tinc" type="number" min="1"></label>
+    <label>Cooldown per server (min) <input id="set-tcool" type="number" min="0"></label>
+  </div>
+  <div class="grid2">
+    <label>Tsike pops up&hellip;
+      <select id="set-dog">
+        <option value="scan">at the first server of every scan</option>
+        <option value="once">only the very first time ever</option>
+        <option value="off">never</option>
+      </select></label>
+    <div class="row" style="margin-bottom:10px"><button id="set-dogtest" class="sec" type="button">Preview Tsike</button></div>
+  </div>
+  <label>Tsike's hat
+    <select id="set-hat">
+      <option value="auto">automatic (holidays)</option>
+      <option value="none">no hat</option>
+      <option value="santa">Santa hat</option>
+      <option value="party">party hat</option>
+      <option value="witch">witch hat</option>
+      <option value="crown">crown</option>
+      <option value="flower">flower wreath</option>
+      <option value="bunny">bunny ears</option>
+    </select></label>
+  <div class="grid2">
+    <label>Language
+      <select id="set-lang"><option value="uk">Українська</option><option value="en">English</option></select></label>
+    <div class="row" style="margin-bottom:10px"><button id="set-ratenow" class="sec" type="button">Show the rating window now</button></div>
+  </div>
+  <label class="check"><input id="set-rate" type="checkbox"> Ask me to rate the app every 30 minutes</label>
+  <div class="hint"><span>Pity counter (Crown Tsike is guaranteed at 1500)</span>: <b id="pity-count">0/1500</b></div>
+  <div class="hint"><span>Secrets found</span>: <b id="secrets-count">0/5</b> <span id="secrets-list"></span></div>
+  <label class="check"><input id="set-tray" type="checkbox"> The X button hides the app to the system tray (keeps scanning and tracking; Quit is in the tray menu)</label>
+  <label class="check"><input id="set-mascot" type="checkbox"> Show the big Tsike panel on the right</label>
+  <label>Minecraft folder (for &ldquo;Add to MC&rdquo;; leave empty to auto-detect)
+    <div class="row"><input id="set-mcdir" type="text" spellcheck="false"><button id="set-mcdir-pick" class="sec" type="button">Browse…</button></div></label>
+  <div class="grid">
+    <label>Default port <input id="set-port" type="number" min="1" max="65535"></label>
+    <label>Concurrency <input id="set-conc" type="number" min="1" max="20000"></label>
+    <label>Timeout (s) <input id="set-to" type="number" min="0.5" step="0.5"></label>
+  </div>
+  <h4 style="margin:14px 0 6px;color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.06em">Watching, fun and updates</h4>
+  <label class="check"><input id="set-watchall" type="checkbox"> Re-check ALL saved servers and tell me when one goes online or offline</label>
+  <label class="check"><input id="set-watchdc" type="checkbox"> Also post those changes to Discord</label>
+  <label>Player nicknames to watch (comma separated)
+    <input id="set-nicks" type="text" spellcheck="false" placeholder="Notch, jeb_"></label>
+  <div class="grid2">
+    <label>Tsike's birthday (MM-DD, optional) <input id="set-bday" type="text" placeholder="05-17" maxlength="5"></label>
+    <label class="check" style="align-self:end"><input id="set-quiet" type="checkbox"> Quiet mode: no sounds, no animations, no scare</label>
+  </div>
+  <label>GitHub repo for updates (owner/name)
+    <input id="set-repo" type="text" spellcheck="false" placeholder="myname/tsike-scanner"></label>
+  <label class="check"><input id="set-updchk" type="checkbox"> Check for a new version at startup</label>
+  <div class="row" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">
+    <button id="set-updnow" class="sec" type="button">Check for updates</button>
+    <button id="set-bk-export" class="sec" type="button">Export backup</button>
+    <button id="set-bk-import" class="sec" type="button">Restore backup</button>
+  </div>
+  <div class="hint">Hotkeys: Ctrl+F filter · Ctrl+Enter start/pause · Alt+R radio · Alt+A achievements · Alt+W wheel · Alt+S shop · Alt+B album · Alt+G game · Alt+Q quiet · Esc closes windows</div>
+  <div id="settings-msg"></div>
+  <div class="btns"><button id="set-cancel" class="sec" type="button">Cancel</button><button id="set-save" type="button">Save</button></div>
+</div></div>
+
+<div id="snow"></div>
+
+<div id="radio">
+  <div id="radio-panel" class="hidden">
+    <div class="r-top"><span class="r-title" id="r-title">Tsike Radio</span><button class="r-x" id="r-close" type="button" title="Close">✕</button></div>
+    <div class="r-track" id="r-track"></div>
+    <input id="r-seek" type="range" min="0" max="1000" value="0">
+    <div class="r-time"><span id="r-cur">0:00</span><span id="r-dur">0:00</span></div>
+    <div class="r-ctl">
+      <button class="sec" id="r-prev" type="button" title="Previous">⏮</button>
+      <button id="r-play" type="button" title="Play / pause">▶</button>
+      <button class="sec" id="r-next" type="button" title="Next">⏭</button>
+      <input id="r-vol" type="range" min="0" max="100" value="70" title="Volume">
+    </div>
+  </div>
+  <div class="r-dog" id="r-dog"><img src="assets/radio_tsike.png" alt=""><div class="eq" id="r-eq"><i></i><i></i><i></i><i></i></div></div>
+</div>
+
+<div id="rate"><div class="box">
+  <div id="rate-ask">
+    <h3>Rate our app</h3>
+    <div class="hint">How do you like Tsike! scanner?</div>
+    <div class="stars" id="stars"><button type="button" data-n="1">★</button><button type="button" data-n="2">★</button><button type="button" data-n="3">★</button><button type="button" data-n="4">★</button><button type="button" data-n="5">★</button></div>
+    <button class="sec" id="rate-later" type="button">Maybe later</button>
+  </div>
+  <div id="rate-result" class="hidden"><img id="rate-img" src="assets/happy_tsike.png" alt=""><div class="rate-msg" id="rate-msg"></div></div>
+</div></div>
+
+<div id="selbar" class="hidden">
+  <span><span>Selected</span>: <b id="sel-n">0</b></span>
+  <button id="sel-all" class="sec" type="button">Select all shown</button>
+  <button id="sel-none" class="sec" type="button">Clear selection</button>
+  <button id="sel-del" type="button">❌ Delete selected</button>
+  <span id="sel-prog"></span>
+</div>
+
+<div id="ach"><div class="box">
+  <h3>🏆 <span>Achievements</span> <span id="ach-count"></span></h3>
+  <div id="ach-list"></div>
+  <div class="btns" style="display:flex;justify-content:flex-end"><button id="ach-close" class="sec" type="button">Close</button></div>
+</div></div>
+
+<div id="stinky"><div class="cloud c1"></div><div class="cloud c2"></div><div class="cloud c3"></div><img src="assets/tsike-stinky-dog.png" alt=""><div class="st-cap">Phew, what a smell!</div></div>
+
+<div id="salut"><canvas id="salut-cv"></canvas><div class="s-cap">Glory to Ukraine!</div><div class="s-hint">Click to close</div><div class="s-flag"><i></i><i></i></div><img id="salut-img" src="assets/tck_tsike-salut.png" alt=""></div>
+
+<div id="wheel"><div class="box">
+  <h3>🎡 <span>Wheel of Fortune</span></h3>
+  <div class="hint">One spin for every 100 servers found</div>
+  <div class="w-stage"><div class="w-ptr">▼</div><canvas id="w-cv" width="600" height="600"></canvas></div>
+  <div id="w-res" class="w-res">&nbsp;</div>
+  <div id="w-legend"></div>
+  <div class="btns"><button id="w-spin" type="button"><span>Spin</span> (<b id="w-left">0</b>)</button><button id="w-close" class="sec" type="button">Close</button></div>
+</div></div>
+
+<div id="dev"><div class="box">
+  <h3>🛠 <span>Developer menu</span></h3>
+  <div id="dev-info" class="dev-info"></div>
+  <h4>Spawn a Tsike</h4>
+  <div class="dev-grid" style="margin-bottom:6px"><span>Where</span>: <select id="dev-where"><option value="mascot">Mascot (side panel)</option><option value="popup">Popup (centre)</option></select></div>
+  <div id="dev-spawn" class="dev-grid"></div>
+  <h4>Events</h4><div id="dev-events" class="dev-grid"></div>
+  <h4>Cheats</h4><div id="dev-cheats" class="dev-grid"></div>
+  <div style="display:flex;justify-content:flex-end;margin-top:14px"><button id="dev-close" class="sec" type="button">Close</button></div>
+</div></div>
+
+<div id="daily" class="dlg"><div class="box" style="text-align:center">
+  <div style="font-size:54px;line-height:1.1">🎁</div>
+  <h3 style="margin:6px 0 2px"><span>Daily gift</span></h3>
+  <div id="daily-text" class="hint"></div>
+  <div id="daily-streak" style="font-weight:700;margin:8px 0"></div>
+  <div class="btns"><button id="daily-claim" type="button">Claim</button></div>
+</div></div>
+
+<div id="shop" class="dlg"><div class="box">
+  <h3>🛍 <span>Bone shop</span> <span id="shop-bones" style="float:right"></span></h3>
+  <div id="shop-list"></div>
+  <div class="btns"><button id="shop-close" class="sec" type="button">Close</button></div>
+</div></div>
+
+<div id="album" class="dlg"><div class="box" style="width:640px">
+  <h3>📖 <span>Album</span> <span id="album-count"></span></h3>
+  <div id="album-grid"></div>
+  <div class="btns"><button id="album-close" class="sec" type="button">Close</button></div>
+</div></div>
+
+<div id="game" class="dlg"><div class="box" style="width:440px;text-align:center">
+  <h3>🎮 <span>Bone catch</span></h3>
+  <div class="hint"><span>Catch bones with Tsike (mouse or arrow keys). Avoid the chilli!</span></div>
+  <canvas id="g-cv" width="400" height="480"></canvas>
+  <div id="g-info" style="font-weight:700;margin:6px 0"></div>
+  <div class="btns" style="display:flex;gap:10px;justify-content:center"><button id="g-start" type="button">Start</button><button id="g-close" class="sec" type="button">Close</button></div>
+</div></div>
+
+<div id="upd" class="hidden"><span id="upd-text"></span> <button id="upd-open" type="button">Open</button> <button id="upd-x" class="sec" type="button">✕</button></div>
+
+<div id="glitch"></div>
+<div id="scream"><img src="assets/exe_tsike.png" alt=""><div class="hint2" id="scream-hint">Click anywhere to close</div></div>
+<script src="i18n.js"></script>
+<script src="renderer.js"></script>
+<script src="extras.js"></script>
+</body>
+</html>

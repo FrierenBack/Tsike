@@ -1,0 +1,34 @@
+{
+  "name": "tsike-scanner",
+  "productName": "Tsike Scanner",
+  "version": "2.1.0",
+  "description": "Async Minecraft server scanner with Electron UI",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win portable"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "local.tsike.scanner",
+    "productName": "Tsike Scanner",
+    "directories": { "output": "dist" },
+    "files": [
+      "main.js", "preload.js", "renderer.js", "index.html",
+      "bot.js", "discordsync.js", "blocklist.js", "tracker.js",
+      "importer.js", "nbt.js", "store.js", "i18n.js", "extras.js", "assets/**/*", "package.json"
+    ],
+    "extraResources": [
+      { "from": "build-py/scanner.exe", "to": "scanner.exe" }
+    ],
+    "win": {
+      "target": "portable",
+      "icon": "assets/icon.ico",
+      "artifactName": "Tsike-Scanner.exe"
+    },
+    "portable": { "artifactName": "Tsike-Scanner.exe" }
+  }
+}

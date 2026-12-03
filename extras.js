@@ -1,0 +1,362 @@
+'use strict';
+// Extras that sit on top of renderer.js (classic scripts share their top-level let/const/function names):
+// filters, CSV, nick watch, hotkeys, quiet mode, daily gift, bone shop, album, bone-catch game, backup, updates.
+
+// ---- extra filters: minimum version + software kind + "best score" ordering ------------------------
+let fMinVer = null, fMods = '', prevSort = null;
+const verCmp = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+function extraFilter(r) {
+  if (fMinVer) { const v = parseVer(r.mc_version || r.version); if (!v || verCmp(v, fMinVer) < 0) return false; }
+  if (fMods && modKind(r) !== fMods) return false;
+  return true;
+}
+$('f-minver').oninput = () => { const t = $('f-minver').value.trim(); fMinVer = t ? parseVer(/^\d+$/.test(t) ? '1.' + t : t) : null; renderAll(); };
+$('f-mods').onchange = () => { fMods = $('f-mods').value; renderAll(); };
+$('sort-mode').onchange = () => {
+  if ($('sort-mode').value === 'score') { prevSort = [sortKey, sortDir]; sortKey = '_score'; sortDir = -1; }
+  else { [sortKey, sortDir] = prevSort || ['online', -1]; }
+  renderAll();
+};
+
+// ---- CSV export (cells starting with = + - @ are neutralised: MOTDs are untrusted) ----------------------
+const csvCell = (v) => {
+  let s = String(v ?? '');
+  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+  return /[",\n\r;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+};
+function toCsv(rows) {
+  const head = ['ip', 'port', 'motd', 'mc_version', 'software', 'online', 'max', 'ping_ms', 'score', 'players', 'tags', 'note', 'group'];
+  const lines = [head.join(',')];
+  for (const r of rows) {
+    const m = metaOf(r);
+    lines.push([r.ip, r.port, r.motd, r.mc_version, r.version, r.online, r.max, r.latency_ms, scoreOf(r), (r.sample || []).join(' | '), (m.tags || []).join(' '), m.note, m.group].map(csvCell).join(','));
+  }
+  return lines.join('\r\n');
+}
+$('export-csv').onclick = async () => {
+  const p = await window.scanner.saveText('minecraft-servers', 'csv', '﻿' + toCsv(visibleRows));
+  if (p) note('📄 ' + T('Saved') + ': ' + p);
+};
+
+// ---- watch for player nicknames --------------------------------------------------------------------
+const nickSeen = new Map();
+const nicksList = () => { try { return (localStorage.getItem('tsike-nicks') || '').split(/[,;\s]+/).filter(Boolean).map((x) => x.toLowerCase()); } catch { return []; } };
+function watchNicksIn(r) {
+  const list = nicksList();
+  if (!list.length || !r || !Array.isArray(r.sample)) return;
+  for (const name of r.sample) {
+    const n = String(name).toLowerCase();
+    if (!list.includes(n)) continue;
+    const k = keyOf(r) + '|' + n, t = Date.now();
+    if (nickSeen.get(k) && t - nickSeen.get(k) < 30 * 60000) continue; // one alert per player+server per 30 min
+    nickSeen.set(k, t);
+    beep();
+    note(`👀 ${name} is on ${keyOf(r)}`, 20000);
+    try { new Notification('Player spotted', { body: `${name} → ${keyOf(r)}` }); } catch { /* notifications unavailable */ }
+  }
+}
+
+// ---- quiet mode -----------------------------------------------------------------------------------
+function setQuiet(on) {
+  try { localStorage.setItem('tsike-quiet', on ? '1' : '0'); } catch { /* ignore */ }
+  document.body.classList.toggle('quiet', on);
+  if (radio) { radio.muted = on; if (on) radio.pause(); }
+  if (stinkyAudio) stinkyAudio.muted = on;
+  if (salutAudio) salutAudio.muted = on;
+  $('quiet-btn').textContent = on ? '🔇' : '🔊';
+  $('set-quiet').checked = on;
+}
+$('quiet-btn').onclick = () => setQuiet(!isQuiet());
+
+// ---- hotkeys ----------------------------------------------------------------------------------------
+document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey && e.code === 'KeyF') { e.preventDefault(); $('filter').focus(); $('filter').select(); return; }
+  if (e.ctrlKey && e.code === 'Enter') { e.preventDefault(); (running ? $('stop') : $('start')).click(); return; }
+  if (!e.altKey || e.ctrlKey || e.shiftKey) return;
+  const map = { KeyR: radioToggle, KeyA: () => $('ach-btn').click(), KeyW: openWheel, KeyS: () => openShop(), KeyB: () => openAlbum(), KeyG: () => openGame(), KeyQ: () => setQuiet(!isQuiet()) };
+  if (map[e.code]) { e.preventDefault(); map[e.code](); }
+});
+const DLGS = ['daily', 'shop', 'album', 'game'];
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  for (const id of DLGS) if ($(id).classList.contains('open') && id !== 'daily') { if (id === 'game') closeGame(); else $(id).classList.remove('open'); }
+});
+
+// ---- daily gift --------------------------------------------------------------------------------------
+const dateKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const yesterdayKey = () => { const d = new Date(); d.setDate(d.getDate() - 1); return dateKey(d); };
+const dailyReady = () => P.lastDaily !== dateKey();
+function dailyPlan() {
+  const streak = P.lastDaily === yesterdayKey() ? (P.streak || 0) + 1 : 1;
+  return { streak, bones: 20 + 10 * Math.min(streak, 10), spin: streak % 7 === 0 };
+}
+function openDaily() {
+  const plan = dailyPlan();
+  $('daily-text').textContent = `🦴 +${plan.bones}` + (plan.spin ? '  🎡 +1' : '');
+  $('daily-streak').textContent = '🔥 ' + T('Day streak') + ': ' + plan.streak;
+  $('daily-claim').disabled = !dailyReady();
+  $('daily').classList.add('open');
+}
+$('daily-claim').onclick = () => {
+  if (!dailyReady()) return;
+  const plan = dailyPlan();
+  P.streak = plan.streak; P.lastDaily = dateKey();
+  P.bones = Math.min(BONES_MAX, P.bones + plan.bones);
+  if (plan.spin) P.freeSpins = (P.freeSpins || 0) + 1;
+  saveLife(); petUI(); pawRain(30); bark();
+  if (plan.streak >= 7) unlock('streak7');
+  $('daily').classList.remove('open');
+  toast('🎁 +' + plan.bones + ' 🦴', 2);
+};
+$('daily').onclick = (e) => { if (e.target === $('daily')) $('daily').classList.remove('open'); };
+
+// ---- bone shop ------------------------------------------------------------------------------------
+const SHOP = [
+  { id: 'bg-sunset', kind: 'bg', name: 'Sunset panel', price: 150, css: 'linear-gradient(160deg,#ff9a5a,#c2417c 55%,#3b2a73)' },
+  { id: 'bg-neon', kind: 'bg', name: 'Neon night', price: 200, css: 'linear-gradient(160deg,#0f0c29,#302b63 50%,#24c6dc)' },
+  { id: 'bg-forest', kind: 'bg', name: 'Forest', price: 200, css: 'linear-gradient(160deg,#134e5e,#3a8d5a 60%,#a8e063)' },
+  { id: 'bg-space', kind: 'bg', name: 'Deep space', price: 300, css: 'radial-gradient(circle at 30% 20%,#5b3fa0,#0a0a23 60%)' },
+  { id: 'ac-pink', kind: 'accent', name: 'Pink accent', price: 120, color: '#e0589a' },
+  { id: 'ac-green', kind: 'accent', name: 'Green accent', price: 120, color: '#2fa37a' },
+  { id: 'ac-orange', kind: 'accent', name: 'Orange accent', price: 120, color: '#e0902f' },
+  { id: 'ac-violet', kind: 'accent', name: 'Violet accent', price: 120, color: '#8c5be0' },
+  { id: 'bark-low', kind: 'bark', name: 'Deep woof', price: 100, mul: 0.55, wave: 'sawtooth' },
+  { id: 'bark-high', kind: 'bark', name: 'Squeaky bark', price: 100, mul: 1.7, wave: 'triangle' },
+  { id: 'bark-robo', kind: 'bark', name: 'Robo bark', price: 250, mul: 0.9, wave: 'square' },
+];
+const KIND_TITLE = { bg: 'Panel background', accent: 'Accent colour', bark: 'Bark voice' };
+P.shop = P.shop || { owned: {}, eq: {} };
+function applyShop() {
+  const eq = P.shop.eq || {};
+  const bg = SHOP.find((i) => i.id === eq.bg), ac = SHOP.find((i) => i.id === eq.accent), bk = SHOP.find((i) => i.id === eq.bark);
+  $('mascot').style.background = bg ? bg.css : '';
+  if (ac) document.documentElement.style.setProperty('--prim', ac.color); else document.documentElement.style.removeProperty('--prim');
+  barkMul = bk ? bk.mul : 1; barkType = bk ? bk.wave : 'sawtooth';
+}
+function openShop() { renderShop(); $('shop').classList.add('open'); }
+function renderShop() {
+  $('shop-bones').textContent = '🦴 ' + P.bones.toLocaleString();
+  const rows = [];
+  for (const kind of ['bg', 'accent', 'bark']) {
+    const h = el('div', 'hint', T(KIND_TITLE[kind])); h.style.margin = '10px 0 4px'; rows.push(h);
+    for (const it of SHOP.filter((i) => i.kind === kind)) {
+      const owned = !!P.shop.owned[it.id], on = P.shop.eq[kind] === it.id;
+      const r = el('div', 'shoprow' + (on ? ' equipped' : ''));
+      const sw = el('div', 'sw'); sw.style.background = it.css || it.color || '#5a6390'; if (kind === 'bark') sw.textContent = '🔊'; r.appendChild(sw);
+      const t = el('div', 'st'); t.appendChild(el('div', 'sn', T(it.name))); t.appendChild(el('div', 'sd', owned ? (on ? T('Equipped') : T('Owned')) : '🦴 ' + it.price)); r.appendChild(t);
+      const b = el('button', owned ? 'sec' : '', owned ? (on ? T('Take off') : T('Equip')) : T('Buy'));
+      b.type = 'button';
+      b.disabled = !owned && P.bones < it.price;
+      b.onclick = () => shopAct(it);
+      r.appendChild(b); rows.push(r);
+    }
+  }
+  $('shop-list').replaceChildren(...rows);
+}
+function shopAct(it) {
+  if (!P.shop.owned[it.id]) {
+    if (P.bones < it.price) return;
+    P.bones -= it.price; P.shop.owned[it.id] = 1; P.shop.eq[it.kind] = it.id;
+    unlock('shop'); pawRain(14);
+  } else if (P.shop.eq[it.kind] === it.id) delete P.shop.eq[it.kind];
+  else P.shop.eq[it.kind] = it.id;
+  saveLife(); applyShop(); petUI(); renderShop();
+  if (it.kind === 'bark') bark();
+}
+$('shop-btn').onclick = openShop;
+$('shop-close').onclick = () => $('shop').classList.remove('open');
+$('shop').onclick = (e) => { if (e.target === $('shop')) $('shop').classList.remove('open'); };
+
+// ---- album ----------------------------------------------------------------------------------------
+function albumSections() {
+  const fileName = (u) => u.replace(/^assets\//, '').replace(/\.png$/, '');
+  return [
+    ['Tsikes', REGULAR.map((u, i) => [u, 'Tsike #' + (i + 1)])],
+    ['Secret Tsikes', Object.keys(SECRET_FILES).map((k) => [`assets/${SECRET_FILES[k]}.png`, SECRET_NAMES[k]])],
+    ['Moods and events', [['assets/sad_tsike.png', 'Sad Tsike'], ['assets/happy_tsike.png', 'Happy Tsike'], ['assets/exe_tsike.png', 'Angry Tsike'], ['assets/tsike-stinky-dog.png', 'Stinky Tsike'], ['assets/radio_tsike.png', 'Radio Tsike']]],
+    ['Santa Tsikes', SANTA.map((u, i) => [u, 'Santa #' + (i + 1)])],
+  ].map(([h, list]) => [h, list.map(([u, n]) => [u, n, fileName(u)])]);
+}
+function openAlbum() {
+  markSeen('assets/radio_tsike.png');
+  const seen = P.seen || {}, secs = albumSections();
+  let got = 0, all = 0; const nodes = [];
+  for (const [h, list] of secs) {
+    const h4 = el('h4', '', T(h)); nodes.push(h4);
+    let hg = 0;
+    for (const [u, n] of list) {
+      const ok = !!seen[u]; hg += ok ? 1 : 0;
+      const c = el('div', 'acell' + (ok ? '' : ' unseen')); const im = el('img'); im.src = u; im.alt = ''; c.appendChild(im);
+      c.appendChild(el('div', '', ok ? T(n) : '???')); nodes.push(c);
+    }
+    h4.textContent = `${T(h)} ${hg}/${list.length}`;
+    if (h !== 'Santa Tsikes') { got += hg; all += list.length; }
+  }
+  $('album-count').textContent = `${got}/${all}`;
+  $('album-grid').replaceChildren(...nodes);
+  $('album').classList.add('open');
+}
+$('album-btn').onclick = openAlbum;
+$('album-close').onclick = () => $('album').classList.remove('open');
+$('album').onclick = (e) => { if (e.target === $('album')) $('album').classList.remove('open'); };
+
+// ---- mini-game: catch the bones ---------------------------------------------------------------------
+const G = { on: false, t: 0, score: 0, x: 200, items: [], raf: 0, last: 0, spawn: 0, face: null };
+const GAME_SECONDS = 30;
+function openGame() { $('game').classList.add('open'); $('g-info').textContent = (P.best ? T('Best') + ': ' + P.best : ''); gameDraw(); }
+function closeGame() { gameStop(); $('game').classList.remove('open'); }
+function gameStart() {
+  gameStop();
+  Object.assign(G, { on: true, t: GAME_SECONDS, score: 0, items: [], spawn: 0, last: performance.now() });
+  if (!G.face) { G.face = new Image(); G.face.src = 'assets/tsike-face.png'; }
+  $('g-start').disabled = true;
+  G.raf = requestAnimationFrame(gameFrame);
+}
+function gameStop() { cancelAnimationFrame(G.raf); G.on = false; $('g-start').disabled = false; }
+function gameFrame(now) {
+  if (!G.on) return;
+  const dt = Math.min(0.05, (now - G.last) / 1000); G.last = now;
+  G.t -= dt;
+  G.spawn -= dt;
+  if (G.spawn <= 0) {
+    const el_ = GAME_SECONDS - G.t, r = Math.random();
+    G.items.push({ x: 20 + Math.random() * 360, y: -20, vy: 120 + el_ * 5 + Math.random() * 60, k: r < 0.15 ? 'meat' : r < 0.35 ? 'chilli' : 'bone' });
+    G.spawn = Math.max(0.28, 0.7 - el_ * 0.012);
+  }
+  const py = 440;
+  for (let i = G.items.length - 1; i >= 0; i--) {
+    const it = G.items[i];
+    it.y += it.vy * dt;
+    if (it.y > py - 22 && it.y < py + 30 && Math.abs(it.x - G.x) < 34) {
+      G.score = Math.max(0, G.score + (it.k === 'meat' ? 5 : it.k === 'chilli' ? -3 : 1));
+      if (it.k === 'meat') bark();
+      G.items.splice(i, 1);
+    } else if (it.y > 520) G.items.splice(i, 1);
+  }
+  gameDraw();
+  if (G.t <= 0) { gameEnd(); return; }
+  G.raf = requestAnimationFrame(gameFrame);
+}
+function gameDraw() {
+  const cv = $('g-cv'), c = cv.getContext('2d');
+  c.clearRect(0, 0, 400, 480);
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.font = '28px "Segoe UI Emoji","Apple Color Emoji",sans-serif';
+  for (const it of G.items) c.fillText(it.k === 'meat' ? '🍖' : it.k === 'chilli' ? '🌶️' : '🦴', it.x, it.y);
+  if (G.face && G.face.complete && G.face.naturalWidth) c.drawImage(G.face, G.x - 30, 412, 60, 60);
+  else c.fillText('🐶', G.x, 440);
+  c.fillStyle = '#fff'; c.font = 'bold 16px "Segoe UI",sans-serif'; c.textAlign = 'left';
+  c.fillText(`${T('Score')}: ${G.score}`, 10, 18); c.textAlign = 'right';
+  c.fillText(`${Math.max(0, Math.ceil(G.t))} s`, 390, 18);
+}
+function gameEnd() {
+  G.on = false; $('g-start').disabled = false;
+  const reward = Math.min(200, G.score);
+  P.bones = Math.min(BONES_MAX, P.bones + reward);
+  const rec = G.score > (P.best || 0);
+  if (rec) P.best = G.score;
+  saveLife(); petUI();
+  if (G.score >= 30) unlock('game');
+  $('g-info').textContent = `${T('Score')}: ${G.score} · 🦴 +${reward}` + (rec ? ' · ' + T('New record!') : '');
+  if (rec && G.score > 0) pawRain(20);
+}
+$('g-cv').addEventListener('mousemove', (e) => { const r = $('g-cv').getBoundingClientRect(); G.x = Math.max(30, Math.min(370, ((e.clientX - r.left) / r.width) * 400)); });
+document.addEventListener('keydown', (e) => {
+  if (!$('game').classList.contains('open')) return;
+  if (e.key === 'ArrowLeft' || e.code === 'KeyA') G.x = Math.max(30, G.x - 26);
+  if (e.key === 'ArrowRight' || e.code === 'KeyD') G.x = Math.min(370, G.x + 26);
+});
+$('g-start').onclick = gameStart;
+$('g-close').onclick = closeGame;
+$('game-btn').onclick = openGame;
+$('game').onclick = (e) => { if (e.target === $('game')) closeGame(); };
+
+// ---- backup / restore ------------------------------------------------------------------------------
+function localSnapshot() {
+  const out = {};
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (/^tsike-/.test(k)) out[k] = localStorage.getItem(k); } } catch { /* ignore */ }
+  return out;
+}
+$('set-bk-export').onclick = async () => {
+  flushLife();
+  const res = await window.scanner.dataExport(localSnapshot());
+  $('settings-msg').textContent = res && res.ok ? T('Backup saved') + ': ' + res.path + '  (' + T('the bot token is not included') + ')' : (res && res.canceled ? '' : T('Could not save the backup.'));
+};
+$('set-bk-import').onclick = async () => {
+  if (!confirm(T('Restore a backup? Your current saved servers, tags, history and progress will be replaced. The bot token stays as it is. The app will restart.'))) return;
+  const res = await window.scanner.dataImport();
+  if (!res || !res.ok) { $('settings-msg').textContent = res && res.message ? res.message : ''; return; }
+  try { for (const [k, v] of Object.entries(res.local || {})) localStorage.setItem(k, v); } catch { /* ignore */ }
+  window.scanner.relaunch();
+};
+
+// ---- updates from GitHub ---------------------------------------------------------------------------
+let updUrl = '';
+function showUpdate(m) {
+  updUrl = m.url || '';
+  $('upd-text').textContent = `🆕 ${T('New version')} ${m.latest} (${T('you have')} ${m.current})`;
+  $('upd').classList.remove('hidden');
+}
+$('upd-open').onclick = () => { if (updUrl) window.scanner.openExternal(updUrl); };
+$('upd-x').onclick = () => $('upd').classList.add('hidden');
+$('set-updnow').onclick = async () => {
+  $('settings-msg').textContent = T('Checking…');
+  await window.scanner.setSettings({ githubRepo: $('set-repo').value });
+  const r = await window.scanner.checkUpdate();
+  if (!r.ok) { $('settings-msg').textContent = r.message; return; }
+  if (r.newer) { showUpdate(r); $('settings-msg').textContent = `${T('New version')} ${r.latest}`; }
+  else $('settings-msg').textContent = T('You have the latest version') + ' (' + r.current + ')';
+};
+
+// ---- settings form glue (local-only options) -------------------------------------------------------
+{
+  const fill = fillSettingsForm;
+  fillSettingsForm = function () {
+    fill();
+    try { $('set-nicks').value = localStorage.getItem('tsike-nicks') || ''; $('set-bday').value = localStorage.getItem('tsike-bday') || ''; } catch { /* ignore */ }
+    $('set-quiet').checked = isQuiet();
+  };
+  const save = saveForm;
+  saveForm = async function () {
+    try {
+      localStorage.setItem('tsike-nicks', $('set-nicks').value);
+      const bd = $('set-bday').value.trim();
+      localStorage.setItem('tsike-bday', /^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(bd) ? bd : '');
+    } catch { /* ignore */ }
+    setQuiet($('set-quiet').checked);
+    refreshSeason();
+    return save();
+  };
+}
+
+// ---- dev menu additions ----------------------------------------------------------------------------
+{
+  const orig = openDev;
+  openDev = function () {
+    const first = !$('dev-events').childNodes.length;
+    orig();
+    if (!first) return;
+    devBtn($('dev-events'), 'Daily gift', () => { P.lastDaily = ''; closeDev(); openDaily(); });
+    devBtn($('dev-events'), 'Bone shop', () => { closeDev(); openShop(); });
+    devBtn($('dev-events'), 'Album', () => { closeDev(); openAlbum(); });
+    devBtn($('dev-events'), 'Bone catch game', () => { closeDev(); openGame(); });
+    devBtn($('dev-events'), 'Update banner', () => showUpdate({ latest: '9.9.9', current: '2.0.0', url: '' }));
+    devBtn($('dev-cheats'), 'Make streak 6', () => { P.streak = 6; P.lastDaily = yesterdayKey(); saveLife(); });
+  };
+}
+
+// ---- birthday + startup -----------------------------------------------------------------------------
+function birthdayCheck() {
+  let bd = ''; try { bd = localStorage.getItem('tsike-bday') || ''; } catch { /* ignore */ }
+  const d = new Date(), today = String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  if (bd && bd === today && P.bdayYear !== d.getFullYear()) {
+    P.bdayYear = d.getFullYear(); P.bones = Math.min(BONES_MAX, P.bones + 100); saveLife();
+    setTimeout(() => { toast('🎂 ' + T('Happy birthday, Tsike! +100 bones'), 2); pawRain(70); bark(); }, 2500);
+  }
+}
+setQuiet(isQuiet());
+applyShop();
+refreshSeason();
+birthdayCheck();
+setTimeout(() => { if (dailyReady() && !document.querySelector('.dlg.open, #rate.open, #scream.show')) openDaily(); }, 3500);
+window.__tsike2 = { openDaily, openShop, openAlbum, openGame, gameStart, G, SHOP, setQuiet, toCsv, extraFilter, watchNicksIn, dailyPlan, showUpdate, albumSections };

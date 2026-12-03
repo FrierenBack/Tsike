@@ -1,0 +1,10 @@
+node_modules
+dist
+build-py
+__pycache__/
+*.pyc
+*.log
+*.db
+settings.json
+Desktop.ini
+Thumbs.db

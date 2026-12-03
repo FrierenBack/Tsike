@@ -1,0 +1,38 @@
+# Builds Tsike-Scanner.exe on GitHub when you push a tag like v2.1.0 (or run it by hand).
+# NOT tested by the author: if it fails, build locally with build.bat instead.
+name: build
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Pack the scanner into scanner.exe
+        run: |
+          python -m pip install pyinstaller
+          python -m PyInstaller --onefile --clean --noconfirm --name scanner --distpath build-py --workpath build-py/work --specpath build-py scanner.py
+      - run: npm install
+      - name: Build the app
+        run: npm run dist
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tsike-Scanner
+          path: dist/Tsike-Scanner.exe
+      - name: Publish a release (tags only)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/Tsike-Scanner.exe
