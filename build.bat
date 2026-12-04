@@ -31,7 +31,7 @@ call npm install
 if errorlevel 1 goto :fail
 
 echo.
-echo [3/3] Building the app ...
+echo [3/3] Building the app ... (version from package.json)
 set "CSC_IDENTITY_AUTO_DISCOVERY=false"
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0fix-cache.ps1"
 call npm run dist

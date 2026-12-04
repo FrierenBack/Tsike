@@ -3,6 +3,7 @@ const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+const crypto = require('crypto');
 const { readNBT, writeNBT } = require('./nbt');
 const { DiscordBot, SNOWFLAKE } = require('./bot');
 const { DiscordSync } = require('./discordsync');
@@ -773,6 +774,7 @@ ipcMain.handle('app:relaunch', () => { app.relaunch(); app.exit(0); });
 const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const verParts = (v) => String(v || '').replace(/^v/i, '').split('.').map((x) => parseInt(x, 10) || 0);
 function isNewer(a, b) { const x = verParts(a), y = verParts(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
+let lastRelease = null;   // the release the UI was told about: downloads only ever use this, never a URL from the renderer
 async function checkUpdate() {
   const repo = getSettings().githubRepo;
   if (!repo) return { ok: false, message: 'Set the GitHub repo (owner/name) in Settings first.' };
@@ -782,9 +784,98 @@ async function checkUpdate() {
     if (!res.ok) return { ok: false, message: 'GitHub answered ' + res.status };
     const j = await res.json();
     const latest = String(j.tag_name || '').replace(/^v/i, '');
-    return { ok: true, current: app.getVersion(), latest, newer: isNewer(latest, app.getVersion()), url: String(j.html_url || ''), notes: String(j.body || '').slice(0, 600) };
+    const assets = Array.isArray(j.assets) ? j.assets : [];
+    const a = assets.find((x) => x && x.name === 'Tsike-Scanner.exe') || assets.find((x) => x && /\.exe$/i.test(String(x.name)));
+    const prefix = `https://github.com/${repo}/releases/download/`;
+    const asset = a && typeof a.browser_download_url === 'string' && a.browser_download_url.startsWith(prefix)
+      ? { name: String(a.name), size: Number(a.size) || 0, url: a.browser_download_url, digest: typeof a.digest === 'string' ? a.digest : '' } : null;
+    const out = {
+      ok: true, current: app.getVersion(), latest, newer: isNewer(latest, app.getVersion()),
+      url: String(j.html_url || ''), notes: String(j.body || '').slice(0, 4000), title: String(j.name || ''),
+      canSelfUpdate: !!process.env.PORTABLE_EXECUTABLE_FILE && !!asset, assetSize: asset ? asset.size : 0,
+    };
+    lastRelease = { ...out, asset };
+    return out;
   } catch (e) { return { ok: false, message: 'Update check failed: ' + e.message }; }
 }
+
+// ---- download the release .exe (with progress) and swap it in after the app closes ----
+const updDir = () => path.join(os.tmpdir(), 'tsike-update');
+let updBusy = false, updFile = null;
+ipcMain.handle('update:download', async () => {
+  if (updBusy) return { ok: false, message: 'Already downloading.' };
+  if (!lastRelease || !lastRelease.asset) { const r = await checkUpdate(); if (!r.ok) return r; }
+  const rel = lastRelease;
+  if (!rel || !rel.asset) return { ok: false, message: 'This release has no Tsike-Scanner.exe attached.' };
+  if (!rel.newer) return { ok: false, message: 'You already have the latest version.' };
+  updBusy = true; updFile = null;
+  const dir = updDir();
+  const part = path.join(dir, `Tsike-Scanner-${rel.latest.replace(/[^0-9A-Za-z.\-]/g, '')}.exe.part`);
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    const res = await net.fetch(rel.asset.url, { headers: { 'User-Agent': 'tsike-scanner', Accept: 'application/octet-stream' } });
+    if (!res.ok || !res.body) throw new Error('GitHub answered ' + res.status);
+    const total = Number(res.headers.get('content-length')) || rel.asset.size || 0;
+    const hash = crypto.createHash('sha256');
+    const out = fs.createWriteStream(part);
+    let got = 0, lastEmit = 0, head = null;
+    const reader = res.body.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const buf = Buffer.from(value);
+      if (!head) head = buf.subarray(0, 2).toString('latin1');
+      hash.update(buf); got += buf.length;
+      if (!out.write(buf)) await new Promise((r) => out.once('drain', r));
+      const now = Date.now();
+      if (now - lastEmit > 120) { lastEmit = now; emitApp({ type: 'update-progress', received: got, total }); }
+    }
+    await new Promise((r, j) => { out.once('error', j); out.end(r); });
+    emitApp({ type: 'update-progress', received: got, total });
+    if (total && got !== total) throw new Error(`Download incomplete (${got} of ${total} bytes).`);
+    if (head !== 'MZ') throw new Error('The downloaded file is not a Windows program.');
+    const want = /^sha256:([0-9a-f]{64})$/i.exec(rel.asset.digest || '');
+    if (want && hash.digest('hex') !== want[1].toLowerCase()) throw new Error('Checksum mismatch: the download is damaged, try again.');
+    const done = part.replace(/\.part$/, '');
+    fs.renameSync(part, done);
+    updFile = done;
+    return { ok: true, version: rel.latest, size: got };
+  } catch (e) {
+    try { fs.rmSync(part, { force: true }); } catch { /* ignore */ }
+    return { ok: false, message: 'Update download failed: ' + e.message };
+  } finally { updBusy = false; }
+});
+
+// ASCII-only helper (paths arrive through environment variables, so Unicode folder names are safe).
+// It waits until the app has really exited (the move fails while the exe is running), swaps the file, restarts it.
+const UPDATE_BAT = [
+  '@echo off', 'setlocal', 'set "LOG=%TEMP%\\tsike-update.log"',
+  'echo [%date% %time%] update started> "%LOG%"',
+  'copy /y "%TSIKE_NEW%" "%TSIKE_TARGET%.new" >nul 2>>"%LOG%"', 'if errorlevel 1 goto failed',
+  'set /a n=0', ':retry', 'set /a n+=1',
+  'move /y "%TSIKE_TARGET%.new" "%TSIKE_TARGET%" >nul 2>>"%LOG%"', 'if not errorlevel 1 goto done',
+  'if %n% geq 90 goto failed', 'ping -n 2 127.0.0.1 >nul', 'goto retry',
+  ':done', 'echo replaced after %n% tries>> "%LOG%"', 'start "" "%TSIKE_TARGET%"', 'del /f /q "%TSIKE_NEW%" >nul 2>&1',
+  '(goto) 2>nul & del /f /q "%~f0"',
+  ':failed', 'echo FAILED to replace the exe>> "%LOG%"', 'del /f /q "%TSIKE_TARGET%.new" >nul 2>&1', 'start "" "%TSIKE_TARGET%"', 'exit /b 1', '',
+].join('\r\n');
+ipcMain.handle('update:install', () => {
+  if (!updFile || !fs.existsSync(updFile)) return { ok: false, message: 'Download the update first.' };
+  const target = process.env.PORTABLE_EXECUTABLE_FILE;
+  if (!target) return { ok: false, message: 'Self-update works only in the portable Tsike-Scanner.exe (this is a dev run). Download the file from the release page.' };
+  try {
+    fs.mkdirSync(updDir(), { recursive: true });
+    fs.writeFileSync(path.join(updDir(), 'apply-update.bat'), UPDATE_BAT, 'ascii');
+    spawn('cmd.exe', ['/c', 'apply-update.bat'], {
+      cwd: updDir(), detached: true, stdio: 'ignore', windowsHide: true,
+      env: { ...process.env, TSIKE_NEW: updFile, TSIKE_TARGET: target },
+    }).unref();
+  } catch (e) { return { ok: false, message: 'Could not start the updater: ' + e.message }; }
+  quitting = true;
+  try { stopScan(); } catch { /* nothing running */ }
+  setTimeout(() => app.quit(), 250);
+  return { ok: true };
+});
 ipcMain.handle('update:check', () => checkUpdate());
 ipcMain.handle('app:version', () => app.getVersion());
 ipcMain.handle('shell:open', (_e, url) => {

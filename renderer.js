@@ -1553,6 +1553,9 @@ window.scanner.onApp((m) => {
     case 'update':
       if (typeof showUpdate === 'function') showUpdate(m);
       break;
+    case 'update-progress':
+      if (typeof updProgress === 'function') updProgress(m);
+      break;
     case 'bot-error':
       $('msg').textContent = m.message;
       break;

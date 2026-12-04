@@ -1,4 +1,4 @@
-# Builds Tsike-Scanner.exe on GitHub when you push a tag like v2.1.0 (or run it by hand).
+# Builds Tsike-Scanner.exe on GitHub when you push a tag like v2.2.0 (or run it by hand).
 # NOT tested by the author: if it fails, build locally with build.bat instead.
 name: build
 on:
@@ -23,6 +23,8 @@ jobs:
           python -m pip install pyinstaller
           python -m PyInstaller --onefile --clean --noconfirm --name scanner --distpath build-py --workpath build-py/work --specpath build-py scanner.py
       - run: npm install
+      - name: Tag must match package.json version
+        run: node check-version.js
       - name: Build the app
         run: npm run dist
         env:

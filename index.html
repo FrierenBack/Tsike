@@ -441,9 +441,23 @@
   .acell.unseen img { filter:brightness(0) opacity(.35); } 
   #g-cv { width:400px; max-width:100%; background:linear-gradient(#10163a,#1d2a5c); border-radius:10px; display:block; margin:8px auto; cursor:none; }
   #upd { position:fixed; top:10px; left:50%; transform:translateX(-50%); z-index:96; background:var(--surf); border:1px solid var(--prim); border-radius:12px; padding:8px 12px; box-shadow:0 10px 30px #0008; display:flex; gap:8px; align-items:center; }
-  #upd.hidden { display:none; }
+  #upd.hidden, #upd .hidden { display:none; }
+  #upd progress { width:140px; accent-color:var(--prim); }
   body.quiet #snow, body.quiet .paw { display:none !important; }
   body.quiet *, body.quiet *::before, body.quiet *::after { animation-duration:.001s !important; animation-iteration-count:1 !important; transition-duration:.001s !important; }
+  /* ---- screen companion + day recap ---- */
+  .tabs2 button.on { border-color:var(--prim); color:var(--prim); }
+  .buddy { position:fixed; bottom:0; left:40px; z-index:40; width:52px; pointer-events:auto; cursor:pointer; user-select:none; }
+  .buddy img { width:100%; display:block; filter:drop-shadow(0 4px 7px #0009); animation:buddybob 1.15s ease-in-out infinite; pointer-events:none; }
+  .buddy.flip img { transform:scaleX(-1); }
+  .buddy.sleep img { animation:none; filter:drop-shadow(0 4px 7px #0009) brightness(.7) saturate(.7); }
+  .buddy.bark img { animation:buddybark .35s ease-in-out 2; }
+  .buddy .zzz { position:absolute; top:-10px; right:-2px; font-size:13px; opacity:0; pointer-events:none; }
+  .buddy.sleep .zzz { animation:zzzfloat 2.6s ease-in-out infinite; }
+  @keyframes buddybob { 0%, 100% { transform:translateY(0); } 50% { transform:translateY(-4px); } }
+  @keyframes buddybark { 0%, 100% { transform:scale(1) rotate(0); } 50% { transform:scale(1.18) rotate(-8deg); } }
+  @keyframes zzzfloat { 0% { transform:translateY(0); opacity:0; } 35% { opacity:1; } 100% { transform:translateY(-16px); opacity:0; } }
+  body.no-buddy .buddy { display:none; }
 </style>
 </head>
 <body class="dark">
@@ -485,6 +499,7 @@
       <button id="shop-btn" class="sec" title="Bone shop (Alt+S)">🛍</button>
       <button id="album-btn" class="sec" title="Album of all Tsikes (Alt+B)">📖</button>
       <button id="game-btn" class="sec" title="Bone catch mini-game (Alt+G)">🎮</button>
+      <button id="recap-btn" class="sec" title="Day recap (Alt+D)">📊</button>
       <button id="quiet-btn" class="sec" title="Quiet mode (Alt+Q)">🔊</button>
       <button id="wheel-btn" class="sec" title="Wheel of Fortune">🎡 Wheel of Fortune<b id="wheel-n" class="zero">0</b></button>
       <button id="ach-btn" class="sec" title="Achievements">🏆 Achievements</button>
@@ -647,6 +662,7 @@
   <div class="grid2">
     <label>Tsike's birthday (MM-DD, optional) <input id="set-bday" type="text" placeholder="05-17" maxlength="5"></label>
     <label class="check" style="align-self:end"><input id="set-quiet" type="checkbox"> Quiet mode: no sounds, no animations, no scare</label>
+    <label class="check" style="align-self:end"><input id="set-buddy" type="checkbox"> Screen companion: a little Tsike wanders along the bottom edge</label>
   </div>
   <label>GitHub repo for updates (owner/name)
     <input id="set-repo" type="text" spellcheck="false" placeholder="myname/tsike-scanner"></label>
@@ -656,7 +672,7 @@
     <button id="set-bk-export" class="sec" type="button">Export backup</button>
     <button id="set-bk-import" class="sec" type="button">Restore backup</button>
   </div>
-  <div class="hint">Hotkeys: Ctrl+F filter · Ctrl+Enter start/pause · Alt+R radio · Alt+A achievements · Alt+W wheel · Alt+S shop · Alt+B album · Alt+G game · Alt+Q quiet · Esc closes windows</div>
+  <div class="hint">Hotkeys: Ctrl+F filter · Ctrl+Enter start/pause · Alt+R radio · Alt+A achievements · Alt+W wheel · Alt+S shop · Alt+B album · Alt+G game · Alt+D day recap · Alt+Q quiet · Esc closes windows</div>
   <div id="settings-msg"></div>
   <div class="btns"><button id="set-cancel" class="sec" type="button">Cancel</button><button id="set-save" type="button">Save</button></div>
 </div></div>
@@ -755,7 +771,21 @@
   <div class="btns" style="display:flex;gap:10px;justify-content:center"><button id="g-start" type="button">Start</button><button id="g-close" class="sec" type="button">Close</button></div>
 </div></div>
 
-<div id="upd" class="hidden"><span id="upd-text"></span> <button id="upd-open" type="button">Open</button> <button id="upd-x" class="sec" type="button">✕</button></div>
+<div id="upd" class="hidden"><span id="upd-text"></span> <progress id="upd-bar" class="hidden" max="100" value="0"></progress> <button id="upd-go" class="hidden" type="button">Update now</button> <button id="upd-open" type="button">Open</button> <button id="upd-x" class="sec" type="button">✕</button></div>
+
+<div id="recap" class="dlg"><div class="box" style="width:560px;text-align:center">
+  <h3>📊 <span>Day recap</span></h3>
+  <div class="tabs2" style="display:flex;gap:6px;justify-content:center;margin-bottom:10px">
+    <button id="recap-today" class="sec" type="button">Today</button>
+    <button id="recap-yday" class="sec" type="button">Yesterday</button>
+  </div>
+  <canvas id="recap-cv" width="640" height="360" style="width:100%;max-width:520px;border-radius:12px;display:block;margin:0 auto"></canvas>
+  <div class="btns" style="justify-content:center;flex-wrap:wrap">
+    <button id="recap-dl" type="button">Download image</button>
+    <button id="recap-copy" class="sec" type="button">Copy text</button>
+    <button id="recap-close" class="sec" type="button">Close</button>
+  </div>
+</div></div>
 
 <div id="glitch"></div>
 <div id="scream"><img src="assets/exe_tsike.png" alt=""><div class="hint2" id="scream-hint">Click anywhere to close</div></div>

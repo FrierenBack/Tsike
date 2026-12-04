@@ -50,6 +50,8 @@ contextBridge.exposeInMainWorld('scanner', {
   dataImport: () => ipcRenderer.invoke('data:import'),
   relaunch: () => ipcRenderer.invoke('app:relaunch'),
   checkUpdate: () => ipcRenderer.invoke('update:check'),
+  downloadUpdate: () => ipcRenderer.invoke('update:download'),
+  installUpdate: () => ipcRenderer.invoke('update:install'),
   appVersion: () => ipcRenderer.invoke('app:version'),
   openExternal: (url) => ipcRenderer.invoke('shell:open', url),
 

@@ -27,7 +27,7 @@
     'Score': 'Рахунок', 'Best': 'Рекорд', 'New record!': 'Новий рекорд!', 'Saved': 'Збережено', 'Backup saved': 'Бекап збережено', 'the bot token is not included': 'токен бота не входить',
     'Could not save the backup.': 'Не вдалося зберегти бекап.',
     'Restore a backup? Your current saved servers, tags, history and progress will be replaced. The bot token stays as it is. The app will restart.': 'Відновити бекап? Поточні збережені сервери, теги, історію та прогрес буде замінено. Токен бота лишиться як є. Програма перезапуститься.',
-    'New version': 'Нова версія', 'you have': 'у тебе', 'Checking…': 'Перевіряю…', 'You have the latest version': 'У тебе остання версія', 'Server score (0-100)': 'Скор сервера (0-100)',
+    'New version': 'Нова версія', 'Update now': 'Оновити', 'Downloading update…': 'Качаю оновлення…', 'Restarting to install…': 'Перезапускаюсь, щоб встановити…', 'Update failed': 'Не вдалося оновити', 'you have': 'у тебе', 'Checking…': 'Перевіряю…', 'You have the latest version': 'У тебе остання версія', 'Server score (0-100)': 'Скор сервера (0-100)',
     'Quiet mode is on: no scare this time 😿': 'Тихий режим увімкнено: цього разу без переляку 😿', 'Tsike forgave you! +100 bones': 'Цикє пробачив тебе! +100 кісточок',
     'Happy birthday, Tsike! +100 bones': 'З днем народження, цикє! +100 кісточок',
     'Shopper': 'Покупець', 'Buy something in the bone shop': 'Купи щось у магазині кісточок', 'Regular': 'Постійний клієнт', 'Claim the daily gift 7 days in a row': 'Забери щоденний подарунок 7 днів поспіль',

@@ -291,13 +291,46 @@ $('set-bk-import').onclick = async () => {
 };
 
 // ---- updates from GitHub ---------------------------------------------------------------------------
-let updUrl = '';
+let updUrl = '', updBusy = false;
+const mb = (n) => (n / 1048576).toFixed(1);
 function showUpdate(m) {
   updUrl = m.url || '';
+  updBusy = false;
   $('upd-text').textContent = `🆕 ${T('New version')} ${m.latest} (${T('you have')} ${m.current})`;
+  $('upd-bar').classList.add('hidden');
+  $('upd-go').classList.toggle('hidden', !m.canSelfUpdate);
+  $('upd-go').disabled = false;
+  $('upd-go').textContent = T('Update now');
+  $('upd-open').classList.remove('hidden');
   $('upd').classList.remove('hidden');
 }
 $('upd-open').onclick = () => { if (updUrl) window.scanner.openExternal(updUrl); };
+$('upd-go').onclick = async () => {
+  if (updBusy) return;
+  updBusy = true;
+  $('upd-go').disabled = true; $('upd-open').classList.add('hidden'); $('upd-x').classList.add('hidden');
+  $('upd-bar').classList.remove('hidden'); $('upd-bar').value = 0;
+  $('upd-text').textContent = '⬇️ ' + T('Downloading update…');
+  const d = await window.scanner.downloadUpdate();
+  if (!d || !d.ok) {
+    updBusy = false; $('upd-x').classList.remove('hidden'); $('upd-open').classList.remove('hidden');
+    $('upd-bar').classList.add('hidden'); $('upd-go').disabled = false;
+    $('upd-text').textContent = '⚠️ ' + (d && d.message ? d.message : T('Update failed'));
+    return;
+  }
+  $('upd-text').textContent = '✅ ' + T('Restarting to install…');
+  const r = await window.scanner.installUpdate();
+  if (!r || !r.ok) {
+    updBusy = false; $('upd-x').classList.remove('hidden'); $('upd-open').classList.remove('hidden'); $('upd-go').disabled = false;
+    $('upd-text').textContent = '⚠️ ' + (r && r.message ? r.message : T('Update failed'));
+  }
+};
+function updProgress(m) {
+  if (!updBusy) return;
+  const pct = m.total ? Math.min(100, Math.round((m.received / m.total) * 100)) : 0;
+  $('upd-bar').value = pct;
+  $('upd-text').textContent = `⬇️ ${T('Downloading update…')} ${m.total ? pct + '% (' + mb(m.received) + ' / ' + mb(m.total) + ' MB)' : mb(m.received) + ' MB'}`;
+}
 $('upd-x').onclick = () => $('upd').classList.add('hidden');
 $('set-updnow').onclick = async () => {
   $('settings-msg').textContent = T('Checking…');
@@ -359,4 +392,4 @@ applyShop();
 refreshSeason();
 birthdayCheck();
 setTimeout(() => { if (dailyReady() && !document.querySelector('.dlg.open, #rate.open, #scream.show')) openDaily(); }, 3500);
-window.__tsike2 = { openDaily, openShop, openAlbum, openGame, gameStart, G, SHOP, setQuiet, toCsv, extraFilter, watchNicksIn, dailyPlan, showUpdate, albumSections };
+window.__tsike2 = { openDaily, openShop, openAlbum, openGame, gameStart, G, SHOP, setQuiet, toCsv, extraFilter, watchNicksIn, dailyPlan, showUpdate, updProgress, albumSections };
