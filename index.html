@@ -447,7 +447,7 @@
   body.quiet *, body.quiet *::before, body.quiet *::after { animation-duration:.001s !important; animation-iteration-count:1 !important; transition-duration:.001s !important; }
   /* ---- screen companion + day recap ---- */
   .tabs2 button.on { border-color:var(--prim); color:var(--prim); }
-  .buddy { position:fixed; bottom:0; left:40px; z-index:40; width:52px; pointer-events:auto; cursor:pointer; user-select:none; }
+  .buddy { position:fixed; bottom:0; left:140px; z-index:40; width:52px; pointer-events:none; user-select:none; }
   .buddy img { width:100%; display:block; filter:drop-shadow(0 4px 7px #0009); animation:buddybob 1.15s ease-in-out infinite; pointer-events:none; }
   .buddy.flip img { transform:scaleX(-1); }
   .buddy.sleep img { animation:none; filter:drop-shadow(0 4px 7px #0009) brightness(.7) saturate(.7); }
@@ -664,8 +664,6 @@
     <label class="check" style="align-self:end"><input id="set-quiet" type="checkbox"> Quiet mode: no sounds, no animations, no scare</label>
     <label class="check" style="align-self:end"><input id="set-buddy" type="checkbox"> Screen companion: a little Tsike wanders along the bottom edge</label>
   </div>
-  <label>GitHub repo for updates (owner/name)
-    <input id="set-repo" type="text" spellcheck="false" placeholder="myname/tsike-scanner"></label>
   <label class="check"><input id="set-updchk" type="checkbox"> Check for a new version at startup</label>
   <div class="row" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">
     <button id="set-updnow" class="sec" type="button">Check for updates</button>

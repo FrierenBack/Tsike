@@ -73,10 +73,10 @@ document.addEventListener('keydown', (e) => {
   if (e.ctrlKey && e.code === 'KeyF') { e.preventDefault(); $('filter').focus(); $('filter').select(); return; }
   if (e.ctrlKey && e.code === 'Enter') { e.preventDefault(); (running ? $('stop') : $('start')).click(); return; }
   if (!e.altKey || e.ctrlKey || e.shiftKey) return;
-  const map = { KeyR: radioToggle, KeyA: () => $('ach-btn').click(), KeyW: openWheel, KeyS: () => openShop(), KeyB: () => openAlbum(), KeyG: () => openGame(), KeyQ: () => setQuiet(!isQuiet()) };
+  const map = { KeyR: radioToggle, KeyA: () => $('ach-btn').click(), KeyW: openWheel, KeyS: () => openShop(), KeyB: () => openAlbum(), KeyG: () => openGame(), KeyQ: () => setQuiet(!isQuiet()), KeyD: () => openRecap() };
   if (map[e.code]) { e.preventDefault(); map[e.code](); }
 });
-const DLGS = ['daily', 'shop', 'album', 'game'];
+var DLGS = ['daily', 'shop', 'album', 'game'];
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   for (const id of DLGS) if ($(id).classList.contains('open') && id !== 'daily') { if (id === 'game') closeGame(); else $(id).classList.remove('open'); }
@@ -334,7 +334,6 @@ function updProgress(m) {
 $('upd-x').onclick = () => $('upd').classList.add('hidden');
 $('set-updnow').onclick = async () => {
   $('settings-msg').textContent = T('Checking…');
-  await window.scanner.setSettings({ githubRepo: $('set-repo').value });
   const r = await window.scanner.checkUpdate();
   if (!r.ok) { $('settings-msg').textContent = r.message; return; }
   if (r.newer) { showUpdate(r); $('settings-msg').textContent = `${T('New version')} ${r.latest}`; }
@@ -392,4 +391,164 @@ applyShop();
 refreshSeason();
 birthdayCheck();
 setTimeout(() => { if (dailyReady() && !document.querySelector('.dlg.open, #rate.open, #scream.show')) openDaily(); }, 3500);
-window.__tsike2 = { openDaily, openShop, openAlbum, openGame, gameStart, G, SHOP, setQuiet, toCsv, extraFilter, watchNicksIn, dailyPlan, showUpdate, updProgress, albumSections };
+
+// ---- per-day stats (found, best server, bones earned) ------------------------------------------------
+const DAYS_KEEP = 30;
+function dayRec(key = dateKey()) {
+  P.days = P.days || {};
+  if (!P.days[key]) {
+    P.days[key] = { found: 0, bones: 0, best: null };
+    const ks = Object.keys(P.days).sort();
+    while (ks.length > DAYS_KEEP) delete P.days[ks.shift()];
+  }
+  return P.days[key];
+}
+function dayStat(m) {
+  const d = dayRec();
+  d.found++;
+  const sc = typeof scoreOf === 'function' ? scoreOf(m) : 0;
+  if (!d.best || sc > d.best.score) d.best = { ip: m.ip, port: m.port, motd: String(m.motd || '').replace(/§./g, '').slice(0, 80), version: String(m.version || '').slice(0, 40), online: +m.online || 0, max: +m.max || 0, score: sc };
+}
+// bones come from many places (finds, daily gift, wheel, birthday...): count every increase seen at a save
+let lastBonesSeen = P.bones;
+{
+  const save = saveLife;
+  saveLife = function () {
+    const dlt = P.bones - lastBonesSeen;
+    lastBonesSeen = P.bones;
+    if (dlt > 0) dayRec().bones += dlt;
+    return save();
+  };
+}
+
+// ---- daily recap card --------------------------------------------------------------------------------
+let recapKey = dateKey(), recapImg = null;
+const maskIp = (ip) => String(ip || '').replace(/^(\d+\.\d+\.\d+)\.\d+$/, '$1.x');
+function recapData(key) {
+  const d = (P.days && P.days[key]) || { found: 0, bones: 0, best: null };
+  return { key, ...d };
+}
+function recapText(r) {
+  const lines = [`🐶 Tsike! — ${r.key}`, `🔎 ${T('Servers found')}: ${r.found}`, `🦴 ${T('Bones earned')}: ${r.bones}`];
+  lines.push(r.best ? `🏆 ${T('Best server')}: ${maskIp(r.best.ip)}:${r.best.port} (${r.best.online}/${r.best.max}, ${r.best.version}, ${T('score')} ${r.best.score})` : `🏆 ${T('Best server')}: —`);
+  return lines.join('\n');
+}
+function drawRecap(withImg) {
+  const cv = $('recap-cv'); cv.width = cv.width; // resetting the bitmap also clears a "tainted" flag
+  const c = cv.getContext('2d'), W = cv.width, H = cv.height, r = recapData(recapKey);
+  const g = c.createLinearGradient(0, 0, W, H); g.addColorStop(0, '#dfe8ff'); g.addColorStop(1, '#f1ddff');
+  c.fillStyle = g; c.fillRect(0, 0, W, H);
+  c.fillStyle = '#ffffff99'; c.beginPath(); c.arc(W - 70, 60, 150, 0, 7); c.fill();
+  c.fillStyle = '#2a3f7a'; c.textAlign = 'left';
+  c.font = 'bold 34px system-ui, sans-serif'; c.fillText('Tsike! ' + T('Day recap'), 36, 62);
+  c.font = '18px system-ui, sans-serif'; c.fillStyle = '#5a6a99'; c.fillText(r.key, 36, 90);
+  const stat = (x, icon, val, label) => {
+    c.fillStyle = '#ffffffcc'; c.beginPath(); c.roundRect(x, 118, 170, 96, 16); c.fill();
+    c.fillStyle = '#2a3f7a'; c.font = 'bold 36px system-ui, sans-serif'; c.fillText(icon + ' ' + val, x + 14, 166);
+    c.font = '15px system-ui, sans-serif'; c.fillStyle = '#5a6a99'; c.fillText(label, x + 16, 196);
+  };
+  stat(36, '🔎', r.found.toLocaleString(), T('Servers found'));
+  stat(226, '🦴', r.bones.toLocaleString(), T('Bones earned'));
+  c.fillStyle = '#ffffffcc'; c.beginPath(); c.roundRect(36, 236, 360, 88, 16); c.fill();
+  c.fillStyle = '#5a6a99'; c.font = '15px system-ui, sans-serif'; c.fillText('🏆 ' + T('Best server'), 52, 262);
+  c.fillStyle = '#2a3f7a';
+  if (r.best) {
+    c.font = 'bold 20px system-ui, sans-serif'; c.fillText(`${maskIp(r.best.ip)}:${r.best.port}`, 52, 288);
+    c.font = '15px system-ui, sans-serif';
+    const sub = `${r.best.online}/${r.best.max} · ${r.best.version || '?'} · ${T('score')} ${r.best.score}`;
+    c.fillText(sub.length > 44 ? sub.slice(0, 43) + '…' : sub, 52, 311);
+  } else { c.font = '18px system-ui, sans-serif'; c.fillText(T('Nothing found yet'), 52, 292); }
+  if (withImg && recapImg && recapImg.complete && recapImg.naturalWidth) c.drawImage(recapImg, 440, 90, 150, 259);
+  else { c.font = '110px serif'; c.textAlign = 'center'; c.fillText('🐶', 520, 260); c.textAlign = 'left'; }
+}
+function openRecap(key) {
+  recapKey = key || dateKey();
+  $('recap-today').classList.toggle('on', recapKey === dateKey());
+  $('recap-yday').classList.toggle('on', recapKey === yesterdayKey());
+  if (!recapImg) { recapImg = new Image(); recapImg.onload = () => { if ($('recap').classList.contains('open')) drawRecap(true); }; recapImg.src = 'assets/tsike-stand.png'; }
+  drawRecap(true);
+  $('recap').classList.add('open');
+}
+$('recap-btn').onclick = () => openRecap();
+$('recap-today').onclick = () => openRecap(dateKey());
+$('recap-yday').onclick = () => openRecap(yesterdayKey());
+$('recap-close').onclick = () => $('recap').classList.remove('open');
+// the picture may be refused (canvas "tainted" by a local file): then export the card without the photo
+function recapBlob() {
+  return new Promise((res) => {
+    const go = () => { try { $('recap-cv').toBlob((b) => res(b), 'image/png'); } catch { res(null); } };
+    try { $('recap-cv').toDataURL(); go(); } catch { drawRecap(false); go(); }
+  });
+}
+$('recap-dl').onclick = async () => {
+  const b = await recapBlob(); drawRecap(true);
+  if (!b) return;
+  const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `tsike-recap-${recapKey}.png`;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+};
+$('recap-copy').onclick = async () => {
+  const txt = recapText(recapData(recapKey));
+  try { await navigator.clipboard.writeText(txt); $('recap-copy').textContent = T('Copied!'); } catch { $('recap-copy').textContent = '⚠️'; }
+  setTimeout(() => { $('recap-copy').textContent = T('Copy text'); }, 1500);
+};
+DLGS.push('recap');
+
+// ---- screen companion: a little Tsike walks along the bottom edge, sleeps when idle, barks at notices -------
+const buddyOn = () => { try { return localStorage.getItem('tsike-buddy') !== '0'; } catch { return true; } };
+const BUDDY_IDLE_MS = 90000, BUDDY_MIN_X = 140;
+const buddy = { x: BUDDY_MIN_X + 60, dir: 1, pause: 0, lastAct: Date.now(), sleeping: false, lastBark: 0, el: null };
+function buddyBuild() {
+  const b = el('div', 'buddy'); b.innerHTML = '<img src="assets/tsike-stand.png" alt="" draggable="false"><span class="zzz">💤</span>';
+  document.body.appendChild(b); buddy.el = b; buddyPlace();
+}
+function buddyPlace() { buddy.el.style.left = Math.round(buddy.x) + 'px'; buddy.el.classList.toggle('flip', buddy.dir < 0); }
+function buddyWake() { buddy.lastAct = Date.now(); if (buddy.sleeping) { buddy.sleeping = false; buddy.el.classList.remove('sleep'); } }
+function buddyBark(force) {
+  if (!buddy.el || !buddyOn()) return;
+  const now = Date.now();
+  if (!force && now - buddy.lastBark < 4000) return;
+  buddy.lastBark = now; buddyWake(); buddy.pause = 14;
+  buddy.el.classList.remove('bark'); void buddy.el.offsetWidth; buddy.el.classList.add('bark');
+  setTimeout(() => buddy.el && buddy.el.classList.remove('bark'), 800);
+  bark(); // silent in quiet mode
+}
+function buddyTick() {
+  if (!buddy.el) return;
+  if (!buddy.sleeping && Date.now() - buddy.lastAct > BUDDY_IDLE_MS) { buddy.sleeping = true; buddy.el.classList.add('sleep'); }
+  if (buddy.sleeping || isQuiet() || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (buddy.pause > 0) { buddy.pause--; return; }
+  const max = window.innerWidth - 52 - 8;
+  buddy.x += buddy.dir * 2;
+  if (buddy.x >= max) { buddy.x = max; buddy.dir = -1; } else if (buddy.x <= BUDDY_MIN_X) { buddy.x = BUDDY_MIN_X; buddy.dir = 1; }
+  if (Math.random() < 0.004) buddy.dir *= -1;
+  if (Math.random() < 0.006) buddy.pause = 20 + Math.floor(Math.random() * 40);
+  buddyPlace();
+}
+function buddySetOn(on) {
+  try { localStorage.setItem('tsike-buddy', on ? '1' : '0'); } catch { /* ignore */ }
+  document.body.classList.toggle('no-buddy', !on);
+  if (on) buddyWake();
+}
+{
+  buddyBuild(); buddySetOn(buddyOn());
+  setInterval(buddyTick, 60);
+  for (const ev of ['mousemove', 'keydown', 'mousedown', 'wheel']) document.addEventListener(ev, buddyWake, { passive: true });
+  // clicking on empty space where the dog stands makes it bark
+  document.addEventListener('click', (e) => {
+    if (!buddyOn() || e.target.closest('button, input, select, a, label, .dlg')) return;
+    const r = buddy.el.getBoundingClientRect();
+    if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top) buddyBark(true);
+  });
+  // notices: the one-line info bar, toasts and the update banner
+  const n0 = note; note = function (text, ms) { buddyBark(); return n0(text, ms); };
+  const t0 = toast; toast = function (text, pose) { buddyBark(); return t0(text, pose); };
+  const su = showUpdate; showUpdate = function (m) { buddyBark(true); return su(m); };
+}
+{
+  const fill = fillSettingsForm;
+  fillSettingsForm = function () { fill(); $('set-buddy').checked = buddyOn(); };
+  const save = saveForm;
+  saveForm = async function () { buddySetOn($('set-buddy').checked); return save(); };
+}
+
+window.__tsike2 = { openDaily, openShop, openAlbum, openGame, gameStart, G, SHOP, setQuiet, toCsv, extraFilter, watchNicksIn, dailyPlan, showUpdate, updProgress, albumSections, openRecap, dayStat, dayRec, buddy, buddyBark, buddyTick, recapText };

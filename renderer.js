@@ -1487,6 +1487,7 @@ window.scanner.onEvent((m) => {
       if (i === undefined) {
         addResults([m]);
         onFound();
+        if (typeof dayStat === 'function') dayStat(m);
         if (typeof watchNicksIn === 'function') watchNicksIn(m);
         // Only servers new to the list are auto-posted, so rescans never repeat posts.
         if (settings.autoSend && settings.botTokenSet) {
@@ -1822,7 +1823,6 @@ function fillSettingsForm() {
   $('set-rate').checked = rateEnabled();
   $('set-watchall').checked = !!settings.watchAll;
   $('set-watchdc').checked = settings.watchDiscord !== false;
-  $('set-repo').value = settings.githubRepo || '';
   $('set-updchk').checked = settings.updateCheck !== false;
   updateSecretsUI();
   $('set-port').value = settings.port;
@@ -1851,7 +1851,6 @@ async function saveForm() {
     closeToTray: $('set-tray').checked,
     watchAll: $('set-watchall').checked,
     watchDiscord: $('set-watchdc').checked,
-    githubRepo: $('set-repo').value,
     updateCheck: $('set-updchk').checked,
     port: $('set-port').value,
     concurrency: $('set-conc').value,

@@ -300,7 +300,6 @@ const DEFAULT_SETTINGS = {
   lang: 'uk',
   watchAll: false,         // re-check ALL saved servers (not only tracked ones) and report when one goes up/down
   watchDiscord: true,      // post those up/down changes to Discord
-  githubRepo: '',          // 'owner/name' of the GitHub repo that hosts releases (update check)
   updateCheck: true,       // look for a new release at startup
   closeToTray: true,       // the X button hides to the system tray
   showMascot: true,        // big dog panel on the right side
@@ -347,11 +346,6 @@ ipcMain.handle('settings:set', (_e, patch) => {
   if ('watchAll' in patch) next.watchAll = !!patch.watchAll;
   if ('watchDiscord' in patch) next.watchDiscord = !!patch.watchDiscord;
   if ('updateCheck' in patch) next.updateCheck = !!patch.updateCheck;
-  if ('githubRepo' in patch) {
-    const v = String(patch.githubRepo || '').trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/\/+$/, '');
-    if (v && !REPO_RE.test(v)) return { ok: false, message: 'GitHub repo must look like owner/name (for example myname/tsike-scanner).' };
-    next.githubRepo = v;
-  }
   if ('closeToTray' in patch) next.closeToTray = !!patch.closeToTray;
   if ('showMascot' in patch) next.showMascot = !!patch.showMascot;
   if (patch.resetDog) next.dogShown = false; // "Test"/reset: lets mode 'once' fire again
@@ -771,13 +765,12 @@ ipcMain.handle('data:import', async () => {
 ipcMain.handle('app:relaunch', () => { app.relaunch(); app.exit(0); });
 
 // ---- update check against GitHub releases -----------------------------------
-const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const verParts = (v) => String(v || '').replace(/^v/i, '').split('.').map((x) => parseInt(x, 10) || 0);
 function isNewer(a, b) { const x = verParts(a), y = verParts(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; }
+const GITHUB_REPO = 'FrierenBack/Tsike';   // where releases live (update check + self-update); change it here only
 let lastRelease = null;   // the release the UI was told about: downloads only ever use this, never a URL from the renderer
 async function checkUpdate() {
-  const repo = getSettings().githubRepo;
-  if (!repo) return { ok: false, message: 'Set the GitHub repo (owner/name) in Settings first.' };
+  const repo = GITHUB_REPO;
   try {
     const res = await net.fetch(`https://api.github.com/repos/${repo}/releases/latest`, { headers: { 'User-Agent': 'tsike-scanner', Accept: 'application/vnd.github+json' } });
     if (res.status === 404) return { ok: false, message: 'No releases found in that repo yet.' };
@@ -884,7 +877,7 @@ ipcMain.handle('shell:open', (_e, url) => {
 });
 async function startupUpdateCheck() {
   const s = getSettings();
-  if (!s.updateCheck || !s.githubRepo) return;
+  if (!s.updateCheck) return;
   const r = await checkUpdate();
   if (r.ok && r.newer) emitApp({ type: 'update', ...r });
 }
