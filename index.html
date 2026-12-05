@@ -476,6 +476,8 @@
     <label>IP / range(s) &mdash; e.g. 1.2.3.4:25565, 10.0.0.0/24
       <input id="range" value="192.168.1.0/24" spellcheck="false"></label>
     <label style="flex-direction:row;align-items:center;gap:6px;padding-bottom:8px"><input id="rnd" type="checkbox"> Random IPs</label>
+    <label style="flex-direction:row;align-items:center;gap:6px;padding-bottom:8px" title="Probe random IPs; when one is a Minecraft server, scan its whole /16, then go back to random. Repeats."><input id="hunt" type="checkbox"> Smart random (hit → its /16 → repeat)</label>
+    <label id="hunt-n-wrap" class="hidden">Rounds (0 = endless) <input id="hunt-n" type="number" value="0" min="0" style="width:84px"></label>
     <label>How many <input id="cnt" type="number" value="10000" min="1" style="width:96px"></label>
     <label>Default port <input id="port" type="number" value="25565"></label>
     <label>Concurrency <input id="conc" type="number" value="1000" min="1" max="20000"></label>
@@ -517,6 +519,7 @@
     <span id="import-info" style="color:var(--good);font-weight:600"></span>
   </div>
   <div id="queue-box" class="hidden"><b>Queue</b><span id="queue-list"></span><button id="queue-run" class="mini">Run queue</button><button id="queue-clear" class="sec mini">Clear</button></div>
+  <div id="hunt-info" class="hint hidden"></div>
   <div id="msg"></div>
   <nav class="tabs">
     <button class="tab active" data-tab="results" type="button">Results (<span id="results-count">0</span>)</button>

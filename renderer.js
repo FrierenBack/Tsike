@@ -1480,6 +1480,12 @@ window.scanner.onEvent((m) => {
       $('s-found').textContent = m.found.toLocaleString();
       $('s-rate').textContent = m.rate.toLocaleString();
       $('fill').style.width = (m.total ? (100 * m.scanned) / m.total : 0) + '%';
+      if (m.hunt) {
+        const h = m.hunt, hi = $('hunt-info');
+        hi.classList.remove('hidden');
+        hi.textContent = h.phase === 'subnet' ? `🎯 ${T('Round')} ${h.round}: ${T('scanning')} ${h.net} (${T('blocks done')}: ${h.nets})`
+          : h.phase === 'random' ? `🎲 ${T('Round')} ${h.round}: ${T('looking for a random server…')}` : '';
+      }
       break;
     case 'result': {
       maybeDog(keyOf(m));
@@ -1511,6 +1517,7 @@ window.scanner.onEvent((m) => {
       break;
     case 'done':
     case 'exit':
+      $('hunt-info').classList.add('hidden');
       setRunning(false);
       break;
   }
@@ -1564,7 +1571,13 @@ window.scanner.onApp((m) => {
 });
 
 // ---- toolbar --------------------------------------------------------------
-$('rnd').onchange = () => { $('range').disabled = $('rnd').checked; };
+const syncScanMode = () => {
+  const h = $('hunt').checked;
+  $('range').disabled = $('rnd').checked || h; $('rnd').disabled = h; $('cnt').disabled = h;
+  $('hunt-n-wrap').classList.toggle('hidden', !h);
+};
+$('rnd').onchange = syncScanMode;
+$('hunt').onchange = syncScanMode;
 $('start').onclick = () => {
   // Existing results are kept (they're part of the saved session); use "Clear list" to empty them.
   stoppedByUser = false;
@@ -1678,11 +1691,12 @@ $('d-save').onclick = async () => {
 function formCfg() {
   return {
     range: $('range').value,
-    random: $('rnd').checked ? (parseInt($('cnt').value, 10) || 0) : 0,
+    random: $('rnd').checked && !$('hunt').checked ? (parseInt($('cnt').value, 10) || 0) : 0,
+    hunt: $('hunt').checked, huntRounds: parseInt($('hunt-n').value, 10) || 0,
     port: $('port').value, concurrency: $('conc').value, timeout: $('to').value, versions: $('ver').value,
   };
 }
-const jobLabel = (j) => (j.random ? `${j.random} random IPs` : j.range) + ` · :${j.port}` + (j.versions ? ` · ${j.versions}` : '');
+const jobLabel = (j) => (j.hunt ? `🎯 smart random${j.huntRounds ? ' ×' + j.huntRounds : ' ∞'}` : j.random ? `${j.random} random IPs` : j.range) + ` · :${j.port}` + (j.versions ? ` · ${j.versions}` : '');
 function renderQueue() {
   $('queue-box').classList.toggle('hidden', !queue.length);
   $('queue-run').disabled = running || !queue.length;
@@ -1697,7 +1711,7 @@ function renderQueue() {
 }
 function saveQueue() { window.scanner.stateSave(queue); }
 function addToQueue(cfg) {
-  if (!cfg.range.trim() && !cfg.random) { $('msg').textContent = 'Enter an IP / range first.'; return; }
+  if (!cfg.range.trim() && !cfg.random && !cfg.hunt) { $('msg').textContent = 'Enter an IP / range first.'; return; }
   queue.push({ ...cfg });
   saveQueue();
   renderQueue();

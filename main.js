@@ -154,8 +154,9 @@ function startScan(cfg) {
   const offset = Math.max(0, parseInt(cfg.offset, 10) || 0);
   const scanArgs = [
     '--blocklist', blockFile,
-    ...(offset && !(cfg.random > 0) ? ['--offset', String(offset)] : []),
-    ...(cfg.random > 0 ? ['--random', String(parseInt(cfg.random, 10))] : ['--range', String(cfg.range)]),
+    ...(offset && !(cfg.random > 0) && !cfg.hunt ? ['--offset', String(offset)] : []),
+    ...(cfg.hunt ? ['--hunt', '--hunt-rounds', String(Math.max(0, Math.min(1e6, parseInt(cfg.huntRounds, 10) || 0)))]
+      : cfg.random > 0 ? ['--random', String(parseInt(cfg.random, 10))] : ['--range', String(cfg.range)]),
     '--port', String(parseInt(cfg.port, 10) || 25565),
     '--concurrency', String(parseInt(cfg.concurrency, 10) || 1000),
     '--timeout', String(parseFloat(cfg.timeout) || 3),
@@ -164,7 +165,7 @@ function startScan(cfg) {
   ];
 
   const candidates = launchers(scanArgs);
-  scanInfo = { cfg: { range: cfg.range, random: cfg.random > 0 ? parseInt(cfg.random, 10) : 0, port: cfg.port, concurrency: cfg.concurrency, timeout: cfg.timeout, versions: cfg.versions || '' }, scanned: offset, total: 0 };
+  scanInfo = { hunt: !!cfg.hunt, cfg: { hunt: !!cfg.hunt, huntRounds: parseInt(cfg.huntRounds, 10) || 0, range: cfg.range, random: cfg.random > 0 ? parseInt(cfg.random, 10) : 0, port: cfg.port, concurrency: cfg.concurrency, timeout: cfg.timeout, versions: cfg.versions || '' }, scanned: offset, total: 0 };
   const tryNext = (i) => {
     if (i >= candidates.length) {
       send({ type: 'error', message: 'Python 3 not found (install it and add it to PATH) - or use the packaged .exe, which needs no Python.' });
@@ -208,7 +209,7 @@ let scanInfo = null;
 function scanStatePath() { return path.join(app.getPath('userData'), 'scanstate.json'); }
 function persistScanState() {
   try {
-    if (!scanInfo || !scanInfo.total) return;
+    if (!scanInfo || !scanInfo.total || scanInfo.hunt) return; // a smart-random hunt has no fixed end, so nothing to resume
     if (scanInfo.scanned >= scanInfo.total) { fs.rmSync(scanStatePath(), { force: true }); return; }
     fs.writeFileSync(scanStatePath(), JSON.stringify({ ...scanInfo, savedAt: Date.now() }), 'utf8');
   } catch { /* resuming is a convenience */ }
@@ -248,11 +249,13 @@ ipcMain.handle('state:save', (_e, { queue }) => {
   getAppState().data.queue = (Array.isArray(queue) ? queue : []).slice(0, 50).map((j) => ({
     range: String(j.range || '').slice(0, 300),
     random: num(j.random, 0, 0, 1e7),
+    hunt: !!j.hunt,
+    huntRounds: num(j.huntRounds, 0, 0, 1e6),
     port: num(j.port, 25565, 1, 65535),
     concurrency: num(j.concurrency, 1000, 1, 20000),
     timeout: num(j.timeout, 3, 0.5, 30),
     versions: String(j.versions || '').slice(0, 100),
-  })).filter((j) => j.range || j.random);
+  })).filter((j) => j.range || j.random || j.hunt);
   getAppState().save();
   return true;
 });

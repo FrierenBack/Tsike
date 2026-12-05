@@ -213,6 +213,39 @@ def random_generator(count: int):
             yield str(ip), None
 
 
+def hunt_generator(state: dict, rounds: int, port_of=None):
+    """"Smart random": probe random public IPs until a worker reports a hit (state["anchor"]),
+    then walk that hit's whole /16 once, then go back to random probing. `rounds` = how many
+    hit+/16 cycles to do (0 = until stopped). Each yielded item is (ip, None, tag); the tag lets a
+    worker know whether its result belongs to the random phase of the current round."""
+    done_nets = set()
+    rnd = 0
+    while rounds == 0 or rnd < rounds:
+        rnd += 1
+        state.update(phase="random", round=rnd, anchor=None, net="", total=0)
+        tag = ("random", rnd)
+        while state["anchor"] is None:
+            ip = ipaddress.IPv4Address(random.getrandbits(32))
+            if ip.is_global and not ip.is_multicast:
+                yield str(ip), None, tag
+            else:
+                continue
+            if state.get("stopped"):
+                return
+        base = state["anchor"] & 0xFFFF0000
+        if base in done_nets:  # that /16 was already walked in an earlier round: do not repeat it
+            rnd -= 1
+            continue
+        done_nets.add(base)
+        state.update(phase="subnet", net=f"{ipaddress.IPv4Address(base)}/16", nets=len(done_nets),
+                     total=state["scanned_ref"]() + 65536)
+        for n in range(base, base + 65536):
+            if skip_ip(n):
+                continue
+            yield str(ipaddress.IPv4Address(n)), None, ("subnet", rnd)
+    state.update(phase="end", total=state["scanned_ref"]())
+
+
 # ---------------------------------------------------------------- storage ---
 class Store:
     def __init__(self, db_path: str, json_path: str | None):
@@ -273,7 +306,11 @@ def emit(obj):
 
 
 async def scan(args):
-    if args.random:
+    hunt = {"phase": "", "round": 0, "anchor": None, "net": "", "nets": 0, "total": 0, "stopped": False}
+    if args.hunt:
+        total = 0
+        gen = hunt_generator(hunt, args.hunt_rounds)
+    elif args.random:
         total = args.random
         gen = random_generator(args.random)
     else:
@@ -285,6 +322,7 @@ async def scan(args):
     store = Store(args.db, args.json)
     base = args.offset if (args.offset > 0 and not args.random) else 0
     stats = {"scanned": base, "open": 0, "found": 0}
+    hunt["scanned_ref"] = lambda: stats["scanned"]
     stop = asyncio.Event()
 
     loop = asyncio.get_running_loop()
@@ -307,6 +345,7 @@ async def scan(args):
     async def producer():
         for ip in gen:
             if stop.is_set():
+                hunt["stopped"] = True
                 break
             await queue.put(ip)
         for _ in range(args.concurrency):
@@ -317,7 +356,8 @@ async def scan(args):
             item = await queue.get()
             if item is None or stop.is_set():
                 return
-            ip, port = item
+            ip, port = item[0], item[1]
+            tag = item[2] if len(item) > 2 else None
             port = port or args.port
             try:
                 if f"{ip}:{port}" in blocked:
@@ -327,6 +367,8 @@ async def scan(args):
                 if wanted and not any(w in f"{r['version']} {r['mc_version']}".lower() for w in wanted):
                     continue  # server is up but not a version we want
                 stats["found"] += 1
+                if args.hunt and tag and tag[0] == "random" and tag[1] == hunt["round"] and hunt["anchor"] is None:
+                    hunt["anchor"] = int(ipaddress.IPv4Address(ip))  # a hit: the generator now walks its /16
                 store.add(r)
                 emit({"type": "result", **r})
             except (asyncio.TimeoutError, TimeoutError, ConnectionError):
@@ -348,6 +390,10 @@ async def scan(args):
         while not stop.is_set():
             await asyncio.sleep(0.5)
             el = max(time.monotonic() - start, 0.001)
+            if args.hunt:
+                emit({"type": "progress", **stats, "total": hunt["total"], "rate": round((stats["scanned"] - base) / el),
+                      "hunt": {k: hunt[k] for k in ("phase", "round", "net", "nets")}})
+                continue
             emit({"type": "progress", **stats, "total": total,
                   "rate": round((stats["scanned"] - base) / el)})
             if stats["scanned"] >= total:
@@ -389,6 +435,8 @@ def main():
     p = argparse.ArgumentParser(description="Async Minecraft server scanner")
     p.add_argument("--range", default="", help="CIDR / a.b.c.d-e.f.g.h, comma separated")
     p.add_argument("--random", type=int, default=0, help="scan N random public IPs instead of --range")
+    p.add_argument("--hunt", action="store_true", help="smart random: random IP -> hit -> scan its /16 -> repeat")
+    p.add_argument("--hunt-rounds", type=int, default=0, help="with --hunt: number of hit+/16 cycles (0 = endless)")
     p.add_argument("--single", default="", help="re-check one ip[:port] and print a single result, no scan")
     p.add_argument("--port", type=int, default=25565)
     p.add_argument("--concurrency", type=int, default=1000)
@@ -405,8 +453,8 @@ def main():
     if args.single:
         asyncio.run(single_check(args))
         return
-    if not args.random and not args.range:
-        p.error("give --range, --random N, or --single ip[:port]")
+    if not args.random and not args.range and not args.hunt:
+        p.error("give --range, --random N, --hunt, or --single ip[:port]")
     try:
         asyncio.run(scan(args))
     except ValueError as e:
