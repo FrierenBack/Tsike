@@ -9,7 +9,7 @@
 git init
 git add .
 git status
-git commit -m "Tsike Scanner 2.5.0"
+git commit -m "Tsike Scanner 2.5.1"
 git branch -M main
 git remote add origin https://github.com/ТВІЙ_НІК/tsike-scanner.git
 git push -u origin main
@@ -20,7 +20,7 @@ git push -u origin main
 
 ## 2. Безпека (важливо)
 - **Токен Discord-бота не лежить у папці програми** (він у `%APPDATA%\mc-scanner\settings.json`), тож у GitHub він не потрапить. Файл `settings.json` додатково в `.gitignore`.
-- У `main.js` зашиті ID твого Discord-каналу й ролі (не секрет, але вказують на твій сервер). Якщо репозиторій **публічний**, заміни їх у `DEFAULT_SETTINGS` на порожні рядки.
+- ID Discord-каналу й ролі більше не зашиті в код: їх вводять у **Налаштування → Discord**, вони лежать лише в `%APPDATA%\mc-scanner` на твоєму ПК.
 - У репозиторії лежать картинки й mp3 (≈50 МБ). Це нормально, ліміт GitHub 100 МБ на файл.
 - Якщо раптом токен усе ж потрапив у коміт: у Discord Developer Portal натисни **Reset Token**.
 
@@ -32,17 +32,17 @@ git push
 ```
 
 ## 4. Випуск нової версії і автооновлення
-1. У `package.json` підніми `"version"` (наприклад, `2.5.0`). **Це єдине місце, де живе номер версії**: програма читає його сама. Якщо тег і `package.json` не збігаються, збірка зупиниться з помилкою (`check-version.js`).
+1. У `package.json` підніми `"version"` (наприклад, `2.5.1`). **Це єдине місце, де живе номер версії**: програма читає його сама. Якщо тег і `package.json` не збігаються, збірка зупиниться з помилкою (`check-version.js`).
 2. Збери `.exe` через `build.bat`.
 3. Закоміть і познач версію тегом:
 ```
 git add .
-git commit -m "2.5.0"
-git tag v2.5.0
+git commit -m "2.5.1"
+git tag v2.5.1
 git push
 git push --tags
 ```
-4. На GitHub: **Releases → Draft a new release → вибери тег `v2.5.0` → прикріпи `dist\Tsike-Scanner.exe` → Publish release**.
+4. На GitHub: **Releases → Draft a new release → вибери тег `v2.5.1` → прикріпи `dist\Tsike-Scanner.exe` → Publish release**.
    (Або нічого не прикріплюй: файл `.github/workflows/build.yml` сам збере `.exe` на GitHub після `git push --tags` і додасть до релізу. Ця схема не перевірена, якщо вона зламається, збирай локально.)
 5. Репозиторій для оновлень зашитий у програму: `FrierenBack/Tsike` (константа `GITHUB_REPO` на початку блоку оновлень у `main.js`). У програмі: **Налаштування → Перевірити оновлення**. Далі програма сама перевіряє при запуску й показує банер «Нова версія». У банері є кнопка **«Оновити»**: програма сама качає `Tsike-Scanner.exe` з релізу (з прогресом), закривається, підміняє файл і запускається знову. Працює лише в портативному `.exe` і якщо до релізу прикріплено `Tsike-Scanner.exe`; інакше лишається кнопка «Відкрити» (сторінка релізу).
 

@@ -313,8 +313,8 @@ ipcMain.handle('db:path', () => path.join(app.getPath('userData'), 'servers.db')
 // ---- app settings (stored in settings.json next to the database) ---------
 const DEFAULT_SETTINGS = {
   botToken: '',            // secret: stays in the main process, never sent to the UI
-  channelId: '1576297016412348526',
-  roleId: '1553411837742162131',
+  channelId: '',           // your Discord channel ID (Settings -> Discord); empty = Discord posting is off
+  roleId: '',              // optional role to ping for tracking alerts
   allowedUsers: '',        // user IDs allowed to use ⭐/❌ (empty = anyone who can react in the channel)
   autoSend: false,
   trackInterval: 60,       // seconds between checks of tracked servers
@@ -353,7 +353,6 @@ ipcMain.handle('settings:set', (_e, patch) => {
     if (key in patch) {
       const v = String(patch[key] || '').trim();
       if (v && !SNOWFLAKE.test(v)) return { ok: false, message: `${key === 'channelId' ? 'Channel' : 'Role'} ID must be a number (right-click it in Discord → Copy ID).` };
-      if (key === 'channelId' && !v) return { ok: false, message: 'Channel ID is required.' };
       next[key] = v;
     }
   }
