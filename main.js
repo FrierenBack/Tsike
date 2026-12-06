@@ -62,7 +62,7 @@ function createWindow() {
     win.hide();
     if (tray && !tray.__told) {
       tray.__told = true;
-      try { tray.displayBalloon && tray.displayBalloon({ title: 'Tsike!', content: getSettings().lang === 'en' ? 'Still running in the tray. Right-click the icon to quit.' : 'Працює в треї. Права кнопка на іконці, щоб вийти.' }); } catch { /* optional */ }
+      try { tray.displayBalloon && tray.displayBalloon({ title: 'Tsike!', content: getSettings().lang !== 'uk' ? 'Still running in the tray. Right-click the icon to quit.' : 'Працює в треї. Права кнопка на іконці, щоб вийти.' }); } catch { /* optional */ }
     }
   });
 }
@@ -81,7 +81,7 @@ function createTray() {
     tray = new Tray(img);
   } catch { tray = null; return; }
   tray.setToolTip('Tsike! scanner');
-  const uk = () => getSettings().lang !== 'en';
+  const uk = () => getSettings().lang === 'uk';
   const rebuild = () => tray.setContextMenu(Menu.buildFromTemplate([
     { label: uk() ? 'Відкрити Tsike!' : 'Open Tsike!', click: showWindow },
     { label: proc ? (uk() ? 'Пауза скану' : 'Pause scan') : (uk() ? 'Скан не йде' : 'No scan running'), enabled: !!proc, click: () => stopScan() },
@@ -322,7 +322,11 @@ const DEFAULT_SETTINGS = {
   trackCooldown: 10,       // minutes before the same server can alert again
   dogMode: 'scan',         // when the dog pops up: 'scan' = first server of each scan, 'once' = only the very first time ever, 'off'
   dogShown: false,         // set once the dog has appeared (used by dogMode 'once')
-  lang: 'uk',
+  lang: 'en',              // interface language: 'en' (default) or 'uk'
+  termsAccepted: '',       // set on the first-run welcome screen (date of acceptance)
+  statsConsent: false,     // anonymous usage statistics: OFF until the user says yes
+  statsId: '',             // random id made only after consent; contains nothing about the person
+  statsDay: '',            // last day a statistics ping was sent
   watchAll: false,         // re-check ALL saved servers (not only tracked ones) and report when one goes up/down
   watchDiscord: true,      // post those up/down changes to Discord
   updateCheck: true,       // look for a new release at startup
@@ -337,9 +341,44 @@ const clamp = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n)
 
 function getSettings() { return { ...DEFAULT_SETTINGS, ...loadSettings() }; }
 function publicSettings() {
-  const { botToken, ...rest } = getSettings();
-  return { ...rest, botTokenSet: !!botToken };
+  const { botToken, statsId, statsDay, ...rest } = getSettings();
+  return { ...rest, botTokenSet: !!botToken, statsAvailable: !!STATS_URL };
 }
+
+// ---- anonymous usage statistics (opt-in) ----------------------------------------------------------
+// Off until the user agrees on the welcome screen (or later in Settings). What is sent, once a day:
+//   { app, id (random, made only after consent), v (version), lang, os }  -- no IP stored, no scan data, no names.
+// STATS_URL is the address of your own counter (see STATS.md). Empty = the feature does not exist and nothing is asked.
+const STATS_URL = process.env.TSIKE_STATS_URL || 'https://tsike-stats.maksumj510black.workers.dev/ping';
+async function sendStats() {
+  const s = getSettings();
+  if (!STATS_URL || !s.statsConsent || !s.statsId) return false;
+  if (!app.isPackaged && !process.env.TSIKE_STATS_URL) return false;   // dev runs never count
+  const day = new Date().toISOString().slice(0, 10);
+  if (s.statsDay === day) return false;
+  try {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 8000);
+    const res = await net.fetch(STATS_URL, {
+      method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json', 'User-Agent': 'tsike-scanner' },
+      body: JSON.stringify({ app: 'tsike', id: s.statsId, v: app.getVersion(), lang: s.lang === 'uk' ? 'uk' : 'en', os: process.platform }),
+    });
+    clearTimeout(t);
+    if (!res.ok) return false;
+    saveSettings({ ...getSettings(), statsDay: day });
+    return true;
+  } catch { return false; }
+}
+ipcMain.handle('terms:accept', (_e, p) => {
+  const cur = getSettings();
+  const next = { ...cur, termsAccepted: new Date().toISOString().slice(0, 10) + ' v1' };
+  if (p && (p.lang === 'uk' || p.lang === 'en')) next.lang = p.lang;
+  if (p && p.stats === true && STATS_URL) { next.statsConsent = true; next.statsId = cur.statsId || crypto.randomUUID(); next.statsDay = ''; }
+  else { next.statsConsent = false; next.statsId = ''; }
+  saveSettings(next);
+  setTimeout(() => { sendStats().catch(() => {}); }, 3000);
+  return { ok: true, settings: publicSettings() };
+});
 
 ipcMain.handle('settings:get', () => publicSettings());
 ipcMain.handle('settings:set', (_e, patch) => {
@@ -366,7 +405,13 @@ ipcMain.handle('settings:set', (_e, patch) => {
   if ('trackCooldown' in patch) next.trackCooldown = clamp(patch.trackCooldown, 0, 1440, cur.trackCooldown);
   if ('autoSend' in patch) next.autoSend = !!patch.autoSend;
   if ('dogMode' in patch) next.dogMode = ['scan', 'once', 'off'].includes(patch.dogMode) ? patch.dogMode : cur.dogMode;
-  if ('lang' in patch) next.lang = patch.lang === 'en' ? 'en' : 'uk';
+  if ('lang' in patch) next.lang = patch.lang === 'uk' ? 'uk' : 'en';
+  if ('statsConsent' in patch && STATS_URL) {
+    const on = !!patch.statsConsent;
+    next.statsConsent = on; next.statsDay = '';
+    next.statsId = on ? (cur.statsId || crypto.randomUUID()) : '';   // turning it off also forgets the id
+    if (on) setTimeout(() => { sendStats().catch(() => {}); }, 3000);
+  }
   if ('watchAll' in patch) next.watchAll = !!patch.watchAll;
   if ('watchDiscord' in patch) next.watchDiscord = !!patch.watchDiscord;
   if ('updateCheck' in patch) next.updateCheck = !!patch.updateCheck;
@@ -920,6 +965,8 @@ app.whenReady().then(() => {
   setTimeout(loopDiscord, 5000);
   setTimeout(scheduleTracking, 5000);
   setTimeout(() => { startupUpdateCheck().catch(() => {}); }, 9000);
+  setTimeout(() => { sendStats().catch(() => {}); }, 20000);
+  setInterval(() => { sendStats().catch(() => {}); }, 6 * 3600 * 1000);
 });
 app.on('before-quit', () => {
   quitting = true;

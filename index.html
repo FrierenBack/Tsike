@@ -444,6 +444,8 @@
   #upd.hidden, #upd .hidden { display:none; }
   #upd progress { width:140px; accent-color:var(--prim); }
   body.quiet #snow, body.quiet .paw { display:none !important; }
+  body.clear #snow, body.clear .paw, body.clear .buddy { display:none !important; }
+  #welcome .box { width:540px; } #welcome ul { margin:6px 0 10px 18px; padding:0; } #welcome li { margin:3px 0; }
   body.quiet *, body.quiet *::before, body.quiet *::after { animation-duration:.001s !important; animation-iteration-count:1 !important; transition-duration:.001s !important; }
   /* ---- screen companion + day recap ---- */
   .tabs2 button.on { border-color:var(--prim); color:var(--prim); }
@@ -666,6 +668,8 @@
   <div class="grid2">
     <label>Tsike's birthday (MM-DD, optional) <input id="set-bday" type="text" placeholder="05-17" maxlength="5"></label>
     <label class="check" style="align-self:end"><input id="set-quiet" type="checkbox"> Quiet mode: no sounds, no animations, no scare</label>
+    <label class="check" style="align-self:end" title="Hides everything that is just for fun, so the scanner stays out of your way"><input id="set-clear" type="checkbox"> Clear mode: no secret Tsikes, falling paws, pop-up dog, pranks, snow or companion</label>
+    <label class="check" id="set-stats-wrap" style="align-self:end"><input id="set-stats" type="checkbox"> Share anonymous usage statistics (app version, language, system, random ID)</label>
     <label class="check" style="align-self:end"><input id="set-buddy" type="checkbox"> Screen companion: a little Tsike wanders along the bottom edge</label>
   </div>
   <h4 style="margin:14px 0 6px;color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.06em">Scanner features</h4>
@@ -755,6 +759,21 @@
   <h4>Events</h4><div id="dev-events" class="dev-grid"></div>
   <h4>Cheats</h4><div id="dev-cheats" class="dev-grid"></div>
   <div style="display:flex;justify-content:flex-end;margin-top:14px"><button id="dev-close" class="sec" type="button">Close</button></div>
+</div></div>
+
+<div id="welcome" class="dlg"><div class="box">
+  <div style="text-align:center;font-size:54px;line-height:1.1">🐶</div>
+  <h3 style="text-align:center;margin:6px 0 10px"><span>Welcome to Tsike!</span></h3>
+  <label>Language <select id="wl-lang"><option value="en">English</option><option value="uk">Українська</option></select></label>
+  <div class="hint" style="margin-top:10px"><b>Before you start</b></div>
+  <ul>
+    <li>Tsike! sends only ordinary server-status pings, the same as the Minecraft multiplayer menu. It never logs in to a server.</li>
+    <li>Scan responsibly: keep the speed reasonable, respect servers that ask not to be scanned, and do not use the results to bother anyone.</li>
+    <li>There are no whitelist-bypass or login-testing features, and none will be added.</li>
+    <li>Everything stays on your computer. No account is needed.</li>
+  </ul>
+  <div id="wl-stats" class="hint hidden"><b>Anonymous statistics (optional).</b> Once a day Tsike! can send the app version, the language, your system type and a random ID. It does not send your IP address, scan results, server names or anything personal. You can change this any time in Settings.</div>
+  <div class="btns"><button id="wl-no" class="sec" type="button">I agree</button><button id="wl-yes" class="hidden" type="button">Agree and share statistics</button></div>
 </div></div>
 
 <div id="daily" class="dlg"><div class="box" style="text-align:center">

@@ -1,4 +1,7 @@
 const $ = (id) => document.getElementById(id);
+// Clear mode (ON by default): nothing decorative gets in the way - no secret Tsikes, falling paws, pop-up dog, pranks,
+// decorative sounds, snow or companion. Turn it off in Settings for the full show.
+const isClear = () => { try { return localStorage.getItem('tsike-clear') !== '0'; } catch { return true; } };
 const isQuiet = () => { try { return localStorage.getItem('tsike-quiet') === '1'; } catch { return false; } };
 { // Quiet mode: every sound created from now on starts muted
   const NativeAudio = window.Audio;
@@ -119,7 +122,7 @@ function yip(ctx, t0 = ctx.currentTime) {
   o.stop(t0 + 0.22);
 }
 function bark() {
-  if (isQuiet()) return;
+  if (isQuiet() || isClear()) return;
   try {
     audioCtx = audioCtx || new AudioContext();
     if (audioCtx.state === 'suspended') audioCtx.resume();
@@ -128,7 +131,7 @@ function bark() {
 }
 
 function pawRain(n = 28) {
-  if (isQuiet() || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (isQuiet() || isClear() || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   for (let i = 0; i < n; i++) {
     const p = el('div', 'paw', '🐾');
     p.style.left = Math.random() * 100 + 'vw';
@@ -384,7 +387,7 @@ function showStinky(force) {
 }
 function hideStinky() { $('stinky').classList.remove('show'); }
 $('stinky').onclick = hideStinky;
-function rollStinky() { if (Math.random() < STINKY_CHANCE) showStinky(); }
+function rollStinky() { if (!isClear() && Math.random() < STINKY_CHANCE) showStinky(); }
 
 // ---- multi-select + mass delete ------------------------------------------------
 const selected = new Set();
@@ -471,6 +474,7 @@ const SECRET_CHANCE = 0.03;   // 3 % every time a picture is picked
 const ULTRA_CHANCE = 0.0015;  // 0.15 % for the ultra-secret salute Tsike (checked first)
 // pity: every picture pick counts; after PITY_UNIQUE picks without the Crown Tsike it is guaranteed
 function rollSecret() {
+  if (isClear()) return null;   // Clear mode: secret Tsikes do not appear (and the pity counter does not move)
   P.pity = (P.pity || 0) + 1;
   let key = null;
   if (Math.random() < ULTRA_CHANCE) key = 'salut';
@@ -535,7 +539,7 @@ function refreshSeason() {
   $('avatar').src = santa ? 'assets/santa_head.png' : 'assets/tsike-face.png';
   const pet = $('mascot-pet');
   if (!pet.dataset.secret) setPet('mascot-pet', 'mascot-img', poseIdx);
-  snow(santa);
+  snow(santa && !isClear());
   dressAll();
 }
 
@@ -679,7 +683,7 @@ $('stars').onmouseleave = () => document.querySelectorAll('#stars button').forEa
 $('rate-later').onclick = closeRate;
 function scheduleRating() {
   setInterval(() => {
-    if (!rateEnabled() || isQuiet() || rateOpen || document.visibilityState !== 'visible') return;
+    if (!rateEnabled() || isQuiet() || isClear() || rateOpen || document.visibilityState !== 'visible') return;
     if (document.querySelector('#modal.open, #detail.open, #dogpop.show, #scream.show')) return;
     if (Date.now() - rateLast >= 30 * 60 * 1000) openRate();
   }, 20000);
@@ -1068,7 +1072,7 @@ function playDogSound(ctx, t0 = ctx.currentTime) {
   return t0 + 1.7;
 }
 function dogSound() {
-  if (isQuiet()) return;
+  if (isQuiet() || isClear()) return;
   try {
     audioCtx = audioCtx || new AudioContext();
     if (audioCtx.state === 'suspended') audioCtx.resume();
@@ -1077,6 +1081,7 @@ function dogSound() {
 }
 let dogTimer = null;
 function showDog(addr, forced) {
+  if (isClear() && !forced) return;   // Clear mode: no pop-up dog
   $('dog-addr').textContent = addr || '';
   const sec = forced || rollSecret();
   if (sec) { setPet('dog-pet', 'dog-img', sec); $('dog-title').textContent = T('Secret Tsike!'); if (SECRET_FILES[sec]) foundSecret(sec); }

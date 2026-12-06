@@ -372,6 +372,7 @@ $('set-updnow').onclick = async () => {
     devBtn($('dev-events'), 'Bone shop', () => { closeDev(); openShop(); });
     devBtn($('dev-events'), 'Album', () => { closeDev(); openAlbum(); });
     devBtn($('dev-events'), 'Bone catch game', () => { closeDev(); openGame(); });
+    devBtn($('dev-events'), 'Welcome screen', () => { closeDev(); openWelcome({ statsAvailable: true }); });
     devBtn($('dev-events'), 'Update banner', () => showUpdate({ latest: '9.9.9', current: '2.0.0', url: '' }));
     devBtn($('dev-cheats'), 'Make streak 6', () => { P.streak = 6; P.lastDaily = yesterdayKey(); saveLife(); });
   };
@@ -390,7 +391,7 @@ setQuiet(isQuiet());
 applyShop();
 refreshSeason();
 birthdayCheck();
-setTimeout(() => { if (dailyReady() && !document.querySelector('.dlg.open, #rate.open, #scream.show')) openDaily(); }, 3500);
+setTimeout(() => { if (!isClear() && dailyReady() && !document.querySelector('.dlg.open, #rate.open, #scream.show')) openDaily(); }, 3500);
 
 // ---- per-day stats (found, best server, bones earned) ------------------------------------------------
 const DAYS_KEEP = 30;
@@ -563,7 +564,8 @@ $('recap-copy').onclick = async () => {
 DLGS.push('recap');
 
 // ---- screen companion: a little Tsike walks along the bottom edge, sleeps when idle, barks at notices -------
-const buddyOn = () => { try { return localStorage.getItem('tsike-buddy') !== '0'; } catch { return true; } };
+const buddyPref = () => { try { return localStorage.getItem('tsike-buddy') !== '0'; } catch { return true; } };
+const buddyOn = () => buddyPref() && !isClear();   // Clear mode hides the companion whatever its own switch says
 const BUDDY_IDLE_MS = 90000, BUDDY_MIN_X = 140;
 const buddy = { x: BUDDY_MIN_X + 60, dir: 1, pause: 0, lastAct: Date.now(), sleeping: false, lastBark: 0, el: null };
 function buddyBuild() {
@@ -595,11 +597,11 @@ function buddyTick() {
 }
 function buddySetOn(on) {
   try { localStorage.setItem('tsike-buddy', on ? '1' : '0'); } catch { /* ignore */ }
-  document.body.classList.toggle('no-buddy', !on);
-  if (on) buddyWake();
+  document.body.classList.toggle('no-buddy', !buddyOn());
+  if (buddyOn()) buddyWake();
 }
 {
-  buddyBuild(); buddySetOn(buddyOn());
+  buddyBuild(); buddySetOn(buddyPref());
   setInterval(buddyTick, 60);
   for (const ev of ['mousemove', 'keydown', 'mousedown', 'wheel']) document.addEventListener(ev, buddyWake, { passive: true });
   // clicking on empty space where the dog stands makes it bark
@@ -615,9 +617,57 @@ function buddySetOn(on) {
 }
 {
   const fill = fillSettingsForm;
-  fillSettingsForm = function () { fill(); $('set-buddy').checked = buddyOn(); };
+  fillSettingsForm = function () { fill(); $('set-buddy').checked = buddyPref(); $('set-clear').checked = isClear(); };
   const save = saveForm;
-  saveForm = async function () { buddySetOn($('set-buddy').checked); return save(); };
+  saveForm = async function () { buddySetOn($('set-buddy').checked); setClear($('set-clear').checked); return save(); };
 }
 
-window.__tsike2 = { openDaily, openShop, openAlbum, openGame, gameStart, G, SHOP, setQuiet, toCsv, extraFilter, watchNicksIn, dailyPlan, showUpdate, updProgress, albumSections, openRecap, dayStat, dayRec, buddy, buddyBark, buddyTick, recapText };
+// ---- Clear mode ----------------------------------------------------------------------------------------
+function setClear(on) {
+  try { localStorage.setItem('tsike-clear', on ? '1' : '0'); } catch { /* ignore */ }
+  document.body.classList.toggle('clear', on);
+  document.body.classList.toggle('no-buddy', !buddyOn());
+  refreshSeason();   // snow follows it
+  if (buddyOn() && buddy.el) buddyWake();
+  $('set-clear').checked = on;
+}
+document.body.classList.toggle('clear', isClear());
+document.body.classList.toggle('no-buddy', !buddyOn());
+refreshSeason();
+
+// ---- first-run welcome: rules + optional anonymous statistics -----------------------------------------------------
+let welcomeStats = false;
+function openWelcome(s) {
+  welcomeStats = !!(s && s.statsAvailable);
+  $('wl-lang').value = window.I18N.lang;
+  $('wl-stats').classList.toggle('hidden', !welcomeStats);
+  $('wl-yes').classList.toggle('hidden', !welcomeStats);
+  $('wl-no').textContent = T(welcomeStats ? 'Agree, no statistics' : 'I agree');
+  $('welcome').classList.add('open');
+}
+$('wl-lang').onchange = () => window.I18N.set($('wl-lang').value);   // reloads in that language; the welcome comes back
+async function acceptWelcome(stats) {
+  const r = await window.scanner.acceptTerms({ stats, lang: window.I18N.lang });
+  $('welcome').classList.remove('open');
+  if (r && r.settings) settings = r.settings;
+}
+$('wl-no').onclick = () => acceptWelcome(false);
+$('wl-yes').onclick = () => acceptWelcome(true);
+window.scanner.getSettings().then((s) => {
+  s = s || {};
+  $('set-stats-wrap').classList.toggle('hidden', !s.statsAvailable);
+  if (!s.termsAccepted) openWelcome(s);
+  window.__statsOn = !!s.statsConsent;
+});
+{
+  const fill = fillSettingsForm;
+  fillSettingsForm = function () { fill(); $('set-stats').checked = !!(settings && settings.statsConsent); $('set-stats-wrap').classList.toggle('hidden', !(settings && settings.statsAvailable)); };
+  const save = saveForm;
+  saveForm = async function () {
+    const r = await save();
+    if (settings && settings.statsAvailable) { const x = await window.scanner.setSettings({ statsConsent: $('set-stats').checked }); if (x && x.settings) settings = x.settings; }
+    return r;
+  };
+}
+
+window.__tsike2 = { openDaily, openShop, openAlbum, openGame, gameStart, G, SHOP, setQuiet, toCsv, extraFilter, watchNicksIn, dailyPlan, showUpdate, updProgress, albumSections, openRecap, openWelcome, setClear, dayStat, dayRec, buddy, buddyBark, buddyTick, recapText };

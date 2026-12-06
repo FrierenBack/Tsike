@@ -31,11 +31,12 @@ It only sends the normal **server-status ping**, the same thing the multiplayer 
 **Discord**
 - Post finds to a channel through your own bot.
 
-**Tsike himself**
+**Tsike himself** (switch the fun on in Settings by turning off Clear mode)
 - A little companion walks along the bottom of the window, sleeps when you are idle and barks at notifications.
 - Bones, a shop, moods and feeding, achievements, a mini-game, a radio, holiday outfits, secret Tsikes.
 - A shareable **Day recap** card: servers found, best server, top 5 and bones earned.
-- Quiet mode turns off every sound and animation. Ukrainian and English interface.
+- **Clear mode (on by default)** hides everything that is just for fun: secret Tsikes, falling paws, the pop-up dog, pranks, snow and the companion. Turn it off in Settings for the full show.
+- Quiet mode turns off every sound and animation. English (default) and Ukrainian interface.
 
 ## Install
 
@@ -67,6 +68,7 @@ It has no whitelist-bypass or login-testing features, and none will be added.
 ## Privacy
 
 - Everything stays on your computer. The only network traffic is the scans you start, your own Discord bot (if you set one up) and the GitHub update check.
+- Anonymous usage statistics are **optional and off unless you say yes** on the first-run screen (or in Settings). If enabled, once a day Tsike! sends the app version, language, system type and a random ID. No IP address, scan results or names. You can turn it off at any time.
 - Your bot token is stored in your user data folder, is never shown again after saving, and is never written into backups or into this repository.
 
 ---
