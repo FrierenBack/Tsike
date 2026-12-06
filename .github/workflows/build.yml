@@ -1,4 +1,4 @@
-# Builds Tsike-Scanner.exe on GitHub when you push a tag like v2.4.0 (or run it by hand).
+# Builds Tsike-Scanner.exe on GitHub when you push a tag like v2.5.0 (or run it by hand).
 # NOT tested by the author: if it fails, build locally with build.bat instead.
 name: build
 on:

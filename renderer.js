@@ -1480,12 +1480,7 @@ window.scanner.onEvent((m) => {
       $('s-found').textContent = m.found.toLocaleString();
       $('s-rate').textContent = m.rate.toLocaleString();
       $('fill').style.width = (m.total ? (100 * m.scanned) / m.total : 0) + '%';
-      if (m.hunt) {
-        const h = m.hunt, hi = $('hunt-info');
-        hi.classList.remove('hidden');
-        hi.textContent = h.phase === 'subnet' ? `🎯 ${T('Round')} ${h.round}: ${T('scanning')} ${h.net} (${T('blocks done')}: ${h.nets})`
-          : h.phase === 'random' ? `🎲 ${T('Round')} ${h.round}: ${T('looking for a random server…')}` : '';
-      }
+      if (typeof featProgress === 'function') featProgress(m);
       break;
     case 'result': {
       maybeDog(keyOf(m));

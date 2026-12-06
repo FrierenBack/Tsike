@@ -407,6 +407,9 @@ function dayStat(m) {
   const d = dayRec();
   d.found++;
   const sc = typeof scoreOf === 'function' ? scoreOf(m) : 0;
+  const entry = { ip: m.ip, port: m.port, motd: String(m.motd || '').replace(/§./g, '').slice(0, 80), version: String(m.version || '').slice(0, 40), online: +m.online || 0, max: +m.max || 0, score: sc };
+  d.top = (d.top || []).filter((x) => !(x.ip === m.ip && x.port === m.port));
+  d.top.push(entry); d.top.sort((a, b) => b.score - a.score); d.top = d.top.slice(0, 5);
   if (!d.best || sc > d.best.score) d.best = { ip: m.ip, port: m.port, motd: String(m.motd || '').replace(/§./g, '').slice(0, 80), version: String(m.version || '').slice(0, 40), online: +m.online || 0, max: +m.max || 0, score: sc };
 }
 // bones come from many places (finds, daily gift, wheel, birthday...): count every increase seen at a save
@@ -421,6 +424,60 @@ let lastBonesSeen = P.bones;
   };
 }
 
+// ---- scanner features (each one can be switched off in Settings; the defaults are the useful ones) -------
+const FEAT_KEYS = ['neighborPorts', 'blockStats', 'deadMemory', 'regions', 'rejected', 'topFive'];
+const FEAT_RECO = { neighborPorts: true, ports: '25566,25567,25568,25569,25570,25575', blockStats: true, deadMemory: true, deadDays: 7,
+  regions: true, regionList: 'eu,na,asia', rejected: true, topFive: true };
+let FEAT = (() => {
+  try { const s = JSON.parse(localStorage.getItem('tsike-feat')); if (s && typeof s === 'object') return { ...FEAT_RECO, ...s }; } catch { /* first run */ }
+  return { ...FEAT_RECO };
+})();
+function saveFeat() { try { localStorage.setItem('tsike-feat', JSON.stringify(FEAT)); } catch { /* ignore */ } }
+function featToForm(f) {
+  for (const k of FEAT_KEYS) $('ft-' + k).checked = !!f[k];
+  $('ft-ports').value = f.ports; $('ft-deadDays').value = f.deadDays; $('ft-regionList').value = f.regionList;
+}
+function featFromForm() {
+  const f = { ...FEAT };
+  for (const k of FEAT_KEYS) f[k] = $('ft-' + k).checked;
+  f.ports = $('ft-ports').value.replace(/[^0-9,\s]/g, '').trim() || FEAT_RECO.ports;
+  f.deadDays = Math.min(90, Math.max(1, parseInt($('ft-deadDays').value, 10) || 7));
+  f.regionList = $('ft-regionList').value.toLowerCase().replace(/[^a-z,\s]/g, '').trim() || FEAT_RECO.regionList;
+  return f;
+}
+$('ft-reco').onclick = () => featToForm(FEAT_RECO);
+$('ft-off').onclick = () => featToForm({ ...FEAT_RECO, ...Object.fromEntries(FEAT_KEYS.map((k) => [k, false])) });
+$('ft-clear').onclick = async () => { await window.scanner.clearHuntMemory(); $('settings-msg').textContent = T('Block memory cleared.'); };
+{
+  const fill = fillSettingsForm;
+  fillSettingsForm = function () { fill(); featToForm(FEAT); };
+  const save = saveForm;
+  saveForm = async function () { FEAT = featFromForm(); saveFeat(); updateRejVisibility(); return save(); };
+  const sj = startJob;
+  startJob = function (cfg) { return sj({ ...cfg, features: { ...FEAT } }); };
+}
+function updateRejVisibility() {
+  $('rej-wrap').classList.toggle('hidden', !(FEAT.rejected && $('ver').value.trim()));
+}
+$('ver').addEventListener('input', updateRejVisibility);
+updateRejVisibility();
+function featProgress(m) {
+  if (typeof m.rejected === 'number') { $('s-rej').textContent = m.rejected.toLocaleString(); updateRejVisibility(); }
+  const hi = $('hunt-info');
+  if (!m.hunt) return;
+  const h = m.hunt;
+  hi.classList.remove('hidden');
+  let t = h.phase === 'subnet' ? `🎯 ${T('Round')} ${h.round}: ${T('scanning')} ${h.net}`
+    : h.phase === 'random' ? `🎲 ${T('Round')} ${h.round}: ${T('looking for a random server…')}` : '';
+  if (h.region && FEAT.regions) t += ` · 🌍 ${String(h.region).toUpperCase()}`;
+  if (FEAT.blockStats) {
+    t += ` — ${T('blocks done')}: ${h.done || 0}, ${T('with 2+ servers')}: ${h.rich || 0}`;
+    if (h.top && h.top.length) t += ` · ${T('densest')}: ` + h.top.map(([n, c]) => `${n} (${c})`).join(', ');
+  }
+  if (FEAT.deadMemory && h.skipped) t += ` · ${T('skipped')}: ${h.skipped}`;
+  hi.textContent = t;
+}
+
 // ---- daily recap card --------------------------------------------------------------------------------
 let recapKey = dateKey(), recapImg = null;
 const maskIp = (ip) => String(ip || '').replace(/^(\d+\.\d+\.\d+)\.\d+$/, '$1.x');
@@ -430,12 +487,15 @@ function recapData(key) {
 }
 function recapText(r) {
   const lines = [`🐶 Tsike! — ${r.key}`, `🔎 ${T('Servers found')}: ${r.found}`, `🦴 ${T('Bones earned')}: ${r.bones}`];
+  if (FEAT.topFive && r.top && r.top.length) lines.push(`🏅 ${T('Top servers of the day')}:`, ...r.top.map((s, i) => `${i + 1}. ${maskIp(s.ip)}:${s.port} (${s.online}/${s.max}, ${s.version}, ${T('score')} ${s.score})`));
   lines.push(r.best ? `🏆 ${T('Best server')}: ${maskIp(r.best.ip)}:${r.best.port} (${r.best.online}/${r.best.max}, ${r.best.version}, ${T('score')} ${r.best.score})` : `🏆 ${T('Best server')}: —`);
   return lines.join('\n');
 }
 function drawRecap(withImg) {
-  const cv = $('recap-cv'); cv.width = cv.width; // resetting the bitmap also clears a "tainted" flag
-  const c = cv.getContext('2d'), W = cv.width, H = cv.height, r = recapData(recapKey);
+  const cv = $('recap-cv'), r = recapData(recapKey);
+  const top = FEAT.topFive && Array.isArray(r.top) ? r.top : [];
+  cv.width = 640; cv.height = top.length ? 360 + 36 + top.length * 26 + 12 : 360; // resetting the bitmap also clears a "tainted" flag
+  const c = cv.getContext('2d'), W = cv.width, H = cv.height;
   const g = c.createLinearGradient(0, 0, W, H); g.addColorStop(0, '#dfe8ff'); g.addColorStop(1, '#f1ddff');
   c.fillStyle = g; c.fillRect(0, 0, W, H);
   c.fillStyle = '#ffffff99'; c.beginPath(); c.arc(W - 70, 60, 150, 0, 7); c.fill();
@@ -458,6 +518,15 @@ function drawRecap(withImg) {
     const sub = `${r.best.online}/${r.best.max} · ${r.best.version || '?'} · ${T('score')} ${r.best.score}`;
     c.fillText(sub.length > 44 ? sub.slice(0, 43) + '…' : sub, 52, 311);
   } else { c.font = '18px system-ui, sans-serif'; c.fillText(T('Nothing found yet'), 52, 292); }
+  if (top.length) {
+    c.fillStyle = '#ffffffcc'; c.beginPath(); c.roundRect(36, 340, W - 72, 36 + top.length * 26 + 4, 16); c.fill();
+    c.fillStyle = '#5a6a99'; c.font = '15px system-ui, sans-serif'; c.fillText('🏅 ' + T('Top servers of the day'), 52, 364);
+    c.fillStyle = '#2a3f7a'; c.font = '15px system-ui, sans-serif';
+    top.forEach((s, i) => {
+      const line = `${i + 1}. ${maskIp(s.ip)}:${s.port}  ${s.online}/${s.max} · ${s.version || '?'} · ${T('score')} ${s.score}`;
+      c.fillText(line.length > 70 ? line.slice(0, 69) + '…' : line, 52, 392 + i * 26);
+    });
+  }
   if (withImg && recapImg && recapImg.complete && recapImg.naturalWidth) c.drawImage(recapImg, 440, 90, 150, 259);
   else { c.font = '110px serif'; c.textAlign = 'center'; c.fillText('🐶', 520, 260); c.textAlign = 'left'; }
 }

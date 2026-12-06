@@ -1,7 +1,7 @@
 {
   "name": "tsike-scanner",
   "productName": "Tsike Scanner",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "description": "Async Minecraft server scanner with Electron UI",
   "main": "main.js",
   "scripts": {

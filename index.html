@@ -514,6 +514,7 @@
     <span>Open <b id="s-open">0</b></span>
     <span>Servers <b id="s-found">0</b></span>
     <span>Rate <b id="s-rate">0</b>/s</span>
+    <span id="rej-wrap" class="hidden" title="Servers that answered but did not match the version filter">Rejected by version <b id="s-rej">0</b></span>
     <span id="dbinfo"></span>
     <span id="outbox" style="color:var(--acc);font-weight:600"></span>
     <span id="import-info" style="color:var(--good);font-weight:600"></span>
@@ -666,6 +667,18 @@
     <label>Tsike's birthday (MM-DD, optional) <input id="set-bday" type="text" placeholder="05-17" maxlength="5"></label>
     <label class="check" style="align-self:end"><input id="set-quiet" type="checkbox"> Quiet mode: no sounds, no animations, no scare</label>
     <label class="check" style="align-self:end"><input id="set-buddy" type="checkbox"> Screen companion: a little Tsike wanders along the bottom edge</label>
+  </div>
+  <h4 style="margin:14px 0 6px;color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.06em">Scanner features</h4>
+  <label class="check"><input id="ft-neighborPorts" type="checkbox"> Check neighbouring ports of every server found <input id="ft-ports" type="text" spellcheck="false" style="width:230px" title="Comma separated ports"></label>
+  <label class="check"><input id="ft-blockStats" type="checkbox"> Smart random: show how many /16 blocks are done and which are dense</label>
+  <label class="check"><input id="ft-deadMemory" type="checkbox"> Smart random: remember dead /16 blocks and skip them for <input id="ft-deadDays" type="number" min="1" max="90" style="width:60px"> days</label>
+  <label class="check"><input id="ft-regions" type="checkbox"> Smart random: rotate over regions <input id="ft-regionList" type="text" spellcheck="false" style="width:170px" title="eu, na, asia, latam, africa (approximate, by address block)"></label>
+  <label class="check"><input id="ft-rejected" type="checkbox"> Count servers rejected by the version filter</label>
+  <label class="check"><input id="ft-topFive" type="checkbox"> Top 5 servers of the day on the recap card</label>
+  <div class="row" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">
+    <button id="ft-reco" class="sec" type="button">Recommended</button>
+    <button id="ft-off" class="sec" type="button">All off</button>
+    <button id="ft-clear" class="sec" type="button">Forget block memory</button>
   </div>
   <label class="check"><input id="set-updchk" type="checkbox"> Check for a new version at startup</label>
   <div class="row" style="margin-bottom:8px;flex-wrap:wrap;gap:6px">

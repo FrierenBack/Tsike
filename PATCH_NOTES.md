@@ -1,10 +1,14 @@
-## Tsike! v2.4.0
+## Tsike! v2.5.0
 
 ### New
-- **Smart random scan.** A new "Smart random" mode: the scanner probes random public IPs until it hits a Minecraft server, then scans that server's whole /16 network, then goes back to random probing, and repeats. Blocks that were already scanned are never walked twice.
-- Set how many cycles to run (0 = endless). The status line shows the current round and which /16 is being scanned.
-- Works with the version filter, the blocklist and the scan queue.
+- **Neighbouring ports.** For every server found, Tsike! now also pings the other usual ports on the same host (default: 25566-25570, 25575), because one machine often runs several servers. Works in every scan mode; the port list is editable.
+- **Smart random: block statistics.** The status line shows how many /16 blocks are done, how many held 2+ servers, and the densest blocks, so you can see where servers cluster.
+- **Smart random: dead-block memory.** Blocks that held at most one server are remembered and skipped for a number of days (default 7). Good blocks are not repeated within a day. The memory survives restarts and can be cleared in Settings.
+- **Smart random: region rotation.** Random probing rotates between regions (EU, NA, Asia, LatAm, Africa) instead of staying in one part of the internet. Regions are approximate (by address block).
+- **Rejected-by-version counter.** Shows how many servers answered but did not match your version filter, so you can tell if the filter is too strict.
+- **Top 5 of the day** on the Day recap card (picture and text), ranked by server score.
+- **Settings -> Scanner features:** every feature above has its own on/off switch. The recommended preset is on by default; "Recommended" and "All off" buttons restore either state.
 
 ### Notes
-- Like every scan in Tsike!, it only sends a normal server-status ping.
-- A smart-random run has no fixed end, so it cannot be resumed after a pause; just start it again.
+- Like every scan in Tsike!, all of this only sends normal server-status pings.
+- Block memory is stored in `hunt-memory.json` in the app data folder (not included in backups).

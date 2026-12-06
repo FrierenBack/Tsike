@@ -145,6 +145,27 @@ function runPythonOnce(args) {
   });
 }
 
+// Optional scanner features (Settings -> Scanner features). Everything is validated here, nothing from the UI is trusted.
+const huntMemoryPath = () => path.join(app.getPath('userData'), 'hunt-memory.json');
+function featureArgs(cfg) {
+  const f = (cfg && cfg.features) || {};
+  const out = [];
+  if (f.neighborPorts) {
+    const ports = [...new Set(String(f.ports || '').split(',').map((x) => parseInt(x, 10)).filter((n) => n > 0 && n < 65536))].slice(0, 12);
+    if (ports.length) out.push('--extra-ports', ports.join(','));
+  }
+  if (cfg && cfg.hunt) {
+    if (f.deadMemory || f.blockStats) out.push('--hunt-memory', huntMemoryPath());
+    if (f.deadMemory) out.push('--skip-dead', '--dead-days', String(Math.min(90, Math.max(1, Number(f.deadDays) || 7))));
+    if (f.regions) {
+      const rs = [...new Set(String(f.regionList || '').split(',').map((x) => x.trim().toLowerCase()).filter((x) => ['eu', 'na', 'asia', 'latam', 'africa'].includes(x)))];
+      if (rs.length) out.push('--hunt-regions', rs.join(','));
+    }
+  }
+  return out;
+}
+ipcMain.handle('hunt:clearMemory', () => { try { fs.rmSync(huntMemoryPath(), { force: true }); } catch { /* ignore */ } return true; });
+
 function startScan(cfg) {
   if (proc) return;
   const dbPath = path.join(app.getPath('userData'), 'servers.db');
@@ -162,6 +183,7 @@ function startScan(cfg) {
     '--timeout', String(parseFloat(cfg.timeout) || 3),
     '--versions', String(cfg.versions || ''),
     '--db', dbPath,
+    ...featureArgs(cfg),
   ];
 
   const candidates = launchers(scanArgs);

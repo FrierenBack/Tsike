@@ -17,6 +17,7 @@ import argparse
 import asyncio
 import ipaddress
 import json
+import os
 import itertools
 import random
 import re
@@ -213,36 +214,109 @@ def random_generator(count: int):
             yield str(ip), None
 
 
-def hunt_generator(state: dict, rounds: int, port_of=None):
+# Rough map of which /8 blocks belong to which part of the world (by regional registry).
+# Approximate on purpose: it is only used to spread the random probing over different areas.
+REGIONS_8 = {
+    "eu": [2, 5, 31, 37, 46, 62, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95,
+           109, 141, 145, 151, 176, 178, 185, 188, 193, 194, 195, 212, 213, 217],
+    "na": [3, 4, 6, 7, 8, 9, 11, 12, 13, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 28, 29, 30, 32, 33, 34, 35, 38,
+           40, 44, 45, 47, 48, 50, 52, 54, 55, 56, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 96, 97,
+           98, 99, 100, 104, 107, 108, 128, 129, 130, 131, 132, 134, 135, 136, 137, 138, 139, 140, 142, 143, 144,
+           146, 147, 148, 149, 150, 152, 153, 155, 156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 167, 168,
+           169, 170, 172, 173, 174, 184, 192, 198, 199, 204, 205, 206, 207, 208, 209, 216],
+    "asia": [1, 14, 27, 36, 39, 42, 43, 49, 58, 59, 60, 61, 101, 103, 106, 110, 111, 112, 113, 114, 115, 116, 117,
+             118, 119, 120, 121, 122, 123, 124, 125, 126, 175, 180, 182, 183, 202, 203, 210, 211, 218, 219, 220,
+             221, 222, 223],
+    "latam": [177, 179, 181, 186, 187, 189, 190, 191, 200, 201],
+    "africa": [41, 102, 105, 197],
+}
+
+
+def parse_regions(text: str):
+    return [r for r in (x.strip().lower() for x in (text or "").split(",")) if r in REGIONS_8]
+
+
+def net16(n: int) -> str:
+    return f"{ipaddress.IPv4Address(n & 0xFFFF0000)}/16"
+
+
+def block_is_skippable(entry, now: float, dead_days: float) -> bool:
+    """A /16 we already walked: a dead one (<=1 server) stays off-limits for `dead_days`,
+    a good one may be walked again after a day."""
+    if not entry:
+        return False
+    age = (now - float(entry.get("t", 0))) / 86400.0
+    return age < (dead_days if int(entry.get("found", 0)) <= 1 else 1.0)
+
+
+def load_memory(path: str) -> dict:
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        b = d.get("blocks", {}) if isinstance(d, dict) else {}
+        return {k: v for k, v in b.items() if isinstance(v, dict)}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_memory(path: str, mem: dict):
+    if not path:
+        return
+    if len(mem) > 5000:  # keep the newest 5000 blocks
+        for k in sorted(mem, key=lambda k: mem[k].get("t", 0))[: len(mem) - 5000]:
+            del mem[k]
+    try:
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"v": 1, "blocks": mem}, f)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def hunt_generator(state: dict, rounds: int):
     """"Smart random": probe random public IPs until a worker reports a hit (state["anchor"]),
     then walk that hit's whole /16 once, then go back to random probing. `rounds` = how many
     hit+/16 cycles to do (0 = until stopped). Each yielded item is (ip, None, tag); the tag lets a
-    worker know whether its result belongs to the random phase of the current round."""
+    worker know whether its result belongs to the random phase of the current round.
+    Optional state keys: regions (list, rotated per round), skip_dead + mem + dead_days + now."""
     done_nets = set()
+    mem = state.get("mem") or {}
+    skip_dead = state.get("skip_dead", False)
+    dead_days = state.get("dead_days", 7)
+    now = state.get("now", time.time())
+    regions = state.get("regions") or []
     rnd = 0
     while rounds == 0 or rnd < rounds:
         rnd += 1
-        state.update(phase="random", round=rnd, anchor=None, net="", total=0)
+        region = regions[(rnd - 1) % len(regions)] if regions else ""
+        state.update(phase="random", round=rnd, anchor=None, net="", total=0, region=region)
         tag = ("random", rnd)
         while state["anchor"] is None:
-            ip = ipaddress.IPv4Address(random.getrandbits(32))
-            if ip.is_global and not ip.is_multicast:
-                yield str(ip), None, tag
+            if region:
+                n = (random.choice(REGIONS_8[region]) << 24) | random.getrandbits(24)
             else:
-                continue
+                n = random.getrandbits(32)
+            ip = ipaddress.IPv4Address(n)
+            if ip.is_global and not ip.is_multicast and not (skip_dead and block_is_skippable(mem.get(net16(n)), now, dead_days)):
+                yield str(ip), None, tag
             if state.get("stopped"):
                 return
-        base = state["anchor"] & 0xFFFF0000
-        if base in done_nets:  # that /16 was already walked in an earlier round: do not repeat it
-            rnd -= 1
+        anchor = state["anchor"]
+        base = anchor & 0xFFFF0000
+        net = net16(base)
+        if base in done_nets or (skip_dead and block_is_skippable(mem.get(net), now, dead_days)):
+            state["skipped"] = state.get("skipped", 0) + 1
+            rnd -= 1  # that /16 was already walked (this run or recently): do not repeat it
             continue
         done_nets.add(base)
-        state.update(phase="subnet", net=f"{ipaddress.IPv4Address(base)}/16", nets=len(done_nets),
+        state.setdefault("blocks", {})[net] = 1  # the anchor itself counts as the first server of the block
+        state.update(phase="subnet", net=net, nets=len(done_nets),
                      total=state["scanned_ref"]() + 65536)
         for n in range(base, base + 65536):
-            if skip_ip(n):
+            if n == anchor or skip_ip(n):
                 continue
-            yield str(ipaddress.IPv4Address(n)), None, ("subnet", rnd)
+            yield str(ipaddress.IPv4Address(n)), None, ("subnet", rnd, net)
     state.update(phase="end", total=state["scanned_ref"]())
 
 
@@ -306,7 +380,17 @@ def emit(obj):
 
 
 async def scan(args):
-    hunt = {"phase": "", "round": 0, "anchor": None, "net": "", "nets": 0, "total": 0, "stopped": False}
+    hunt = {"phase": "", "round": 0, "anchor": None, "net": "", "nets": 0, "total": 0, "stopped": False,
+            "region": "", "blocks": {}, "skipped": 0}
+    mem_path = getattr(args, "hunt_memory", "") or ""
+    mem = load_memory(mem_path) if mem_path else {}
+    hunt.update(mem=mem, skip_dead=bool(getattr(args, "skip_dead", False)), dead_days=float(getattr(args, "dead_days", 7) or 7),
+                now=time.time(), regions=parse_regions(getattr(args, "hunt_regions", "")))
+    extra_ports = []
+    for x in str(getattr(args, "extra_ports", "") or "").split(","):
+        if x.strip().isdigit() and 0 < int(x) < 65536 and int(x) not in extra_ports:
+            extra_ports.append(int(x))
+    extra_ports = extra_ports[:12]
     if args.hunt:
         total = 0
         gen = hunt_generator(hunt, args.hunt_rounds)
@@ -321,7 +405,7 @@ async def scan(args):
             gen = itertools.islice(gen, args.offset, None)
     store = Store(args.db, args.json)
     base = args.offset if (args.offset > 0 and not args.random) else 0
-    stats = {"scanned": base, "open": 0, "found": 0}
+    stats = {"scanned": base, "open": 0, "found": 0, "rejected": 0}
     hunt["scanned_ref"] = lambda: stats["scanned"]
     stop = asyncio.Event()
 
@@ -351,6 +435,42 @@ async def scan(args):
         for _ in range(args.concurrency):
             await queue.put(None)
 
+    def note_found(tag):
+        if args.hunt and tag and tag[0] == "subnet" and len(tag) > 2 and tag[2] in hunt["blocks"]:
+            hunt["blocks"][tag[2]] += 1
+
+    async def probe_extra(ip, base_port, tag):
+        """One host often runs several servers: ping its other usual ports too (plain status pings)."""
+        async def one(xp):
+            if xp == base_port or f"{ip}:{xp}" in blocked:
+                return
+            try:
+                r2 = await query_status(ip, xp, min(args.timeout, 2.0), args.protocol)
+            except Exception:
+                return
+            stats["open"] += 1
+            if wanted and not any(w in f"{r2['version']} {r2['mc_version']}".lower() for w in wanted):
+                stats["rejected"] += 1
+                return
+            stats["found"] += 1
+            note_found(tag)
+            store.add(r2)
+            emit({"type": "result", **r2})
+        await asyncio.gather(*(one(xp) for xp in extra_ports), return_exceptions=True)
+
+    def remember_blocks():
+        if not mem_path:
+            return
+        t = time.time()
+        for net, found in hunt["blocks"].items():
+            mem[net] = {"t": t, "found": found}
+        save_memory(mem_path, mem)
+
+    def top_blocks():
+        merged = {k: int(v.get("found", 0)) for k, v in mem.items()}
+        merged.update(hunt["blocks"])
+        return [[k, v] for k, v in sorted(merged.items(), key=lambda kv: -kv[1])[:5] if v >= 2]
+
     async def worker():
         while True:
             item = await queue.get()
@@ -365,12 +485,16 @@ async def scan(args):
                 r = await query_status(ip, port, args.timeout, args.protocol)
                 stats["open"] += 1
                 if wanted and not any(w in f"{r['version']} {r['mc_version']}".lower() for w in wanted):
+                    stats["rejected"] += 1
                     continue  # server is up but not a version we want
                 stats["found"] += 1
+                note_found(tag)
                 if args.hunt and tag and tag[0] == "random" and tag[1] == hunt["round"] and hunt["anchor"] is None:
                     hunt["anchor"] = int(ipaddress.IPv4Address(ip))  # a hit: the generator now walks its /16
                 store.add(r)
                 emit({"type": "result", **r})
+                if extra_ports and port == args.port:
+                    await probe_extra(ip, port, tag)
             except (asyncio.TimeoutError, TimeoutError, ConnectionError):
                 pass  # closed / filtered / dropped
             except OSError as e:
@@ -387,12 +511,18 @@ async def scan(args):
 
     async def reporter():
         start = time.monotonic()
+        ticks = 0
         while not stop.is_set():
             await asyncio.sleep(0.5)
             el = max(time.monotonic() - start, 0.001)
             if args.hunt:
+                ticks += 1
+                if ticks % 20 == 0:
+                    remember_blocks()
                 emit({"type": "progress", **stats, "total": hunt["total"], "rate": round((stats["scanned"] - base) / el),
-                      "hunt": {k: hunt[k] for k in ("phase", "round", "net", "nets")}})
+                      "hunt": {**{k: hunt[k] for k in ("phase", "round", "net", "nets", "region", "skipped")},
+                               "done": len(hunt["blocks"]), "rich": sum(1 for v in hunt["blocks"].values() if v >= 2),
+                               "top": top_blocks()}})
                 continue
             emit({"type": "progress", **stats, "total": total,
                   "rate": round((stats["scanned"] - base) / el)})
@@ -407,6 +537,8 @@ async def scan(args):
     finally:
         stop.set()
         rep.cancel()
+        if args.hunt:
+            remember_blocks()
         store.close()
         emit({"type": "progress", **stats, "total": total, "rate": 0})
         emit({"type": "done"})
@@ -436,6 +568,11 @@ def main():
     p.add_argument("--range", default="", help="CIDR / a.b.c.d-e.f.g.h, comma separated")
     p.add_argument("--random", type=int, default=0, help="scan N random public IPs instead of --range")
     p.add_argument("--hunt", action="store_true", help="smart random: random IP -> hit -> scan its /16 -> repeat")
+    p.add_argument("--extra-ports", default="", help="also ping these ports on every host where a server was found (comma list)")
+    p.add_argument("--hunt-memory", default="", help="with --hunt: JSON file that remembers which /16 blocks were walked")
+    p.add_argument("--skip-dead", action="store_true", help="with --hunt-memory: do not walk blocks that held <=1 server recently")
+    p.add_argument("--dead-days", type=float, default=7, help="how long a dead /16 stays skipped")
+    p.add_argument("--hunt-regions", default="", help="with --hunt: rotate random probing over eu,na,asia,latam,africa")
     p.add_argument("--hunt-rounds", type=int, default=0, help="with --hunt: number of hit+/16 cycles (0 = endless)")
     p.add_argument("--single", default="", help="re-check one ip[:port] and print a single result, no scan")
     p.add_argument("--port", type=int, default=25565)

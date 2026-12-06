@@ -36,6 +36,7 @@ contextBridge.exposeInMainWorld('scanner', {
   historyGet: (ip, port) => ipcRenderer.invoke('history:get', { ip, port }),
   stateLoad: () => ipcRenderer.invoke('state:load'),
   stateSave: (queue) => ipcRenderer.invoke('state:save', { queue }),
+  clearHuntMemory: () => ipcRenderer.invoke('hunt:clearMemory'),
   resumeState: () => ipcRenderer.invoke('scan:resumeState'),
   clearResume: () => ipcRenderer.invoke('scan:clearResume'),
 
